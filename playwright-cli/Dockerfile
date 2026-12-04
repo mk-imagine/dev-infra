@@ -1,0 +1,52 @@
+FROM node:24-bookworm-slim
+
+ENV DEBIAN_FRONTEND=noninteractive
+
+# Bump to the latest release on https://www.npmjs.com/package/@playwright/cli.
+# Each release pins its own Chromium build, so the weekly "Check Playwright CLI
+# version" workflow fails while a newer release exists: a stale pin is a stale
+# browser.
+ARG PLAYWRIGHT_CLI_VERSION=0.1.25
+
+# Browsers live outside any home directory: the host shim gives every container
+# a tmpfs home, which would hide anything installed under ~/.cache.
+ENV PLAYWRIGHT_BROWSERS_PATH=/ms-playwright
+
+# 1. Playwright CLI
+RUN npm install -g "@playwright/cli@${PLAYWRIGHT_CLI_VERSION}" \
+    && npm cache clean --force
+
+# 2. Chromium and the system libraries it needs. The CLI drives full Chromium
+#    even when headless, so the separate headless shell is not installed.
+RUN playwright-cli install-browser chromium --no-shell --with-deps \
+    && rm -rf /var/lib/apt/lists/*
+
+# 3. devuser with UID 1000. The base image's "node" user already holds UID
+#    1000, so it is renamed rather than joined by a second user.
+RUN usermod -l devuser -d /home/devuser -m node && groupmod -n devuser node
+
+# 4. The helpers the host shim calls, and a fixed path to the CLI's own skill
+#    for the host's sync script to copy out of this exact image.
+COPY pw-exec.sh /usr/local/bin/pw-exec
+COPY pw-idle-watchdog.sh /usr/local/bin/pw-idle-watchdog
+RUN chmod 755 /usr/local/bin/pw-exec /usr/local/bin/pw-idle-watchdog \
+    && mkdir -p /opt/playwright-cli \
+    && ln -s /usr/local/lib/node_modules/@playwright/cli/skills/playwright-cli /opt/playwright-cli/skill
+
+# CLI settings, as environment variables because those outrank any
+# cli.config.json the CLI finds:
+#   NO_UPDATE_NOTIFIER         no "npm install -g" upgrade advice for the agent
+#   PLAYWRIGHT_MCP_BROWSER     the Chromium installed above
+#   PLAYWRIGHT_MCP_FILE_PATHS  print absolute paths, which the host can open
+#                              because the shim mounts the output directory at
+#                              the same path inside and out
+ENV NO_UPDATE_NOTIFIER=1 \
+    PLAYWRIGHT_MCP_BROWSER=chromium \
+    PLAYWRIGHT_MCP_FILE_PATHS=absolute
+
+USER devuser
+WORKDIR /home/devuser
+
+# Exits after PW_IDLE_TIMEOUT seconds (default two hours) with no pw-exec call.
+# The shim runs every container with --rm, so exiting also removes it.
+CMD ["pw-idle-watchdog"]

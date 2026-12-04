@@ -22,6 +22,7 @@ All images live under `ghcr.io/mk-imagine/`:
 | [`py-sci-psy`](#py-sci-psy) | Base + plotly, kaleido, chromium; LaTeX devcontainer metadata; no Jupyter | `py-sci-psy/` |
 | [`py-torch-cuda`](#py-torch-cuda) | GPU PyTorch — CUDA wheels, no Jupyter, amd64-only | `py-torch-cuda/` |
 | [`plantuml`](#plantuml) | PlantUML CLI — JRE + Graphviz + pinned `plantuml.jar` | `plantuml/` |
+| [`playwright-cli`](#playwright-cli) | Playwright CLI + Chromium — one headless browser container per Claude Code session | `playwright-cli/` |
 
 ### Image dependencies
 
@@ -326,6 +327,38 @@ Swap `plantuml:local` for `ghcr.io/mk-imagine/plantuml:latest` once the workflow
 
 ---
 
+#### `playwright-cli`
+
+> Standalone image (Node 24, Debian 12 slim) running Microsoft's [Playwright CLI](https://github.com/microsoft/playwright-cli) with a headless Chromium. No parent. Built for one container per Claude Code session: Claude stays on the host and reaches the container through a `playwright-cli` shim in `mk-imagine/skills` (`extras/tools/bin/`).
+
+**npm (global):** `@playwright/cli` — version pinned via `ARG PLAYWRIGHT_CLI_VERSION`; the weekly **Check Playwright CLI version** workflow fails while a newer release exists, because each release pins its own Chromium
+
+**Browser:** Chromium (Chrome for Testing build) under `/ms-playwright`, with its system libraries from `playwright-cli install-browser --with-deps`; no headless shell, which the CLI does not use
+
+**Helpers:**
+- `pw-exec` — what the shim runs through `docker exec`; records each call for the watchdog and refuses `close-all`/`kill-all`, which would close other agents' browsers in the same container
+- `pw-idle-watchdog` — the container's main process; exits after `PW_IDLE_TIMEOUT` seconds (default 7200) with no call, which removes a container started with `--rm`
+- `/opt/playwright-cli/skill/` — the CLI's own agent skill, for the host's sync script to copy out of this exact image
+
+**Environment:** `NO_UPDATE_NOTIFIER=1` (no `npm install -g` advice to the agent), `PLAYWRIGHT_MCP_BROWSER=chromium`, `PLAYWRIGHT_MCP_FILE_PATHS=absolute` (paths the host can open, because the shim mounts the output directory at the same path)
+
+**Usage:** through the shim, which starts one container per session and project with flags like these (CI's second smoke step uses the same set):
+
+```bash
+docker run -d --rm --init --name pw-<session>-<hash> \
+  --cap-drop=ALL --security-opt no-new-privileges --read-only \
+  --tmpfs /tmp:rw,nosuid,nodev,size=1g \
+  --tmpfs /home/devuser:rw,nosuid,nodev,uid=1000,gid=1000,size=512m \
+  --memory 4g --pids-limit 2048 \
+  -v "$OUT:$OUT" -e PLAYWRIGHT_MCP_OUTPUT_DIR="$OUT" \
+  ghcr.io/mk-imagine/playwright-cli@<digest>
+docker exec -w "$OUT" pw-<session>-<hash> pw-exec open https://example.com
+```
+
+Chromium runs with `--no-sandbox` (Playwright's default), so the container is the only sandbox around pages the agent visits.
+
+---
+
 ### Pulling images
 
 All images are public. No authentication required:
@@ -361,6 +394,7 @@ published:
 | `build-latex-sidecar.yml` | `latex-sidecar/` | — (standalone) |
 | `build-latex-base.yml` | `latex-base/` | — (standalone) |
 | `build-plantuml.yml` | `plantuml/` | — (standalone) |
+| `build-playwright-cli.yml` | `playwright-cli/` | — (standalone) |
 | `build-r-stats-base.yml` | `r-stats-base/` | `build-r-stats-psy.yml` |
 | `build-r-stats-psy.yml` | `r-stats-psy/` | — |
 | `build-py-sci-base.yml` | `py-sci-base/` | `build-py-sci-jupyter.yml`, `build-py-sci-psy.yml` |
@@ -376,13 +410,19 @@ published:
 All workflows also support `workflow_dispatch` for manual rebuilds
 (`gh workflow run <name>.yml`, or the Actions UI "Run workflow" button).
 
-Two more workflows check the repository instead of building an image.
+`build-playwright-cli.yml` runs its smoke test twice: once like every other image,
+and once under the hardening flags the host shim starts its containers with.
+
+Three more workflows check the repository instead of building an image.
 **Checks** (`checks.yml`) runs on every pull request: `actionlint`, `shellcheck`,
 and `.github/scripts/check-repo.py`, which catches what no build reports — two
 images sharing a cache scope, a child missing from its parent's
 `trigger-children`, a missing smoke test, the copied LaTeX label drifting.
 **Check TeX Live package names** (`check-tex-packages.yml`) confirms every entry
 in `latex_packages.txt` still exists upstream, when the list changes and weekly.
+**Check Playwright CLI version** (`check-playwright-cli-version.yml`) fails while
+npm has a newer `@playwright/cli` than `playwright-cli/Dockerfile` pins, when the
+Dockerfile changes and weekly.
 
 ## LaTeX Sidecar
 
