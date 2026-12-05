@@ -16,6 +16,8 @@ latex-base             ← standalone minimal Debian runtime that CONSUMES latex
 
 plantuml               ← standalone PlantUML CLI (JRE + Graphviz + pinned plantuml.jar)
 
+playwright-cli         ← standalone Playwright CLI + headless Chromium (one container per Claude Code session)
+
 py-torch-cuda          ← standalone GPU/PyTorch image (CUDA wheels, amd64-only)
 
 r-stats-base           ← rocker/r-ver:4.5.2, pandoc, radian, core R packages
@@ -144,7 +146,8 @@ package per line.
 
 **Pinned versions** live in Dockerfile `ARG`/`FROM` lines, not in any list file:
 `r-stats-base` (`rocker/r-ver:4.5.2`, `ARG PANDOC_VERSION`), `py-sci-base`
-(`python:3.13-slim`), `plantuml` (`ARG PLANTUML_VERSION`). Bumping any of these
+(`python:3.13-slim`), `plantuml` (`ARG PLANTUML_VERSION`), `playwright-cli`
+(`node:24-bookworm-slim`, `ARG PLAYWRIGHT_CLI_VERSION`). Bumping any of these
 is a base-image change — expect the whole downstream chain to rebuild.
 
 **After any package or image change, update `README.md`.** It carries the
@@ -177,7 +180,7 @@ pull request that misses it.
 
 ## CI/CD
 
-Workflows live in `.github/workflows/`, one per image. All are structurally identical except `build-py-torch-cuda.yml` (see the table above). Each triggers on a `push` to `main` or a `pull_request` that touches its image directory or its own workflow file, plus `workflow_dispatch`, and runs:
+Workflows live in `.github/workflows/`, one per image. All are structurally identical except `build-py-torch-cuda.yml` (see the table above) and `build-playwright-cli.yml`, which adds one step (see *Playwright CLI image*). Each triggers on a `push` to `main` or a `pull_request` that touches its image directory or its own workflow file, plus `workflow_dispatch`, and runs:
 
 - **`build`** — a matrix with one job per architecture, each on a runner *of* that architecture (`ubuntu-latest` for amd64, `ubuntu-24.04-arm` for arm64). There is no QEMU anywhere in this repo. Each leg builds into the runner's Docker and runs `<image>/smoke-test.sh` inside it; only if that passes does it push the image **untagged, by digest** and upload the digest as an artifact. The push rebuilds from the builder's cache, so the pushed layers are the tested ones.
 - **`merge`** — binds both digests into one manifest list, applies `latest` and the short SHA, then fails the run unless `linux/amd64` and `linux/arm64` are both present in the published manifest.
@@ -229,6 +232,8 @@ Having no path filter is what lets it be a **required status check**. The per-im
 
 `.github/workflows/check-tex-packages.yml` confirms every name in `latex-sidecar/latex_packages.txt` exists in the TeX Live repository the sidecar installs from, by reading that repository's package database directly — `tlmgr info` answers from a local copy and can report a removed package as present. It runs when the list changes and weekly, because TeX Live changes with no commit here: `l3backend` was folded into `l3kernel` between two sidecar builds. It stays out of Checks so a mirror outage cannot block unrelated pull requests. GitHub emails a scheduled run's failure to whoever last edited its `cron:` line.
 
+`.github/workflows/check-playwright-cli-version.yml` fails while npm has a newer `@playwright/cli` than `playwright-cli/Dockerfile` pins. Each release pins its own Chromium, and that Chromium runs untrusted pages with its own sandbox off, so a stale pin is a stale browser that no commit here would reveal. It runs when the Dockerfile changes and weekly, and stays out of Checks for the same reason as the TeX check: a registry outage or a new upstream release must not block unrelated pull requests.
+
 The same checks, locally from the repository root, with nothing installed on the host:
 
 ```bash
@@ -237,7 +242,47 @@ git ls-files -z '*.sh' | xargs -0 docker run --rm -v "$PWD":/mnt -w /mnt koalama
 docker run --rm -v "$PWD":/repo -w /repo python:3.13-slim \
   sh -c 'pip install -q --root-user-action=ignore "pyyaml>=6,<7" && python .github/scripts/check-repo.py'
 sh .github/scripts/check-tex-packages.sh
+sh .github/scripts/check-playwright-cli-version.sh
 ```
+
+## Playwright CLI image
+
+`playwright-cli` is the container half of a pair. The host half lives in a
+separate, private repository: a `playwright-cli` shim on the host `PATH` that starts
+one container per Claude Code session and project and forwards each command
+with `docker exec <container> pw-exec …`, a SessionEnd hook that kills the
+session's containers, and a sync script that copies the CLI's skill out of
+the image (`/opt/playwright-cli/skill/`) and pins the image digest. Claude
+itself stays on the host.
+
+What the image promises the shim, all checked by its smoke test:
+
+- **`pw-exec`** records each call in `/tmp/pw-heartbeat` and refuses `close-all`
+  and `kill-all`, which would close the browsers of other agents sharing the
+  container. It finds the command with the CLI's own `parseArgs`; do not
+  replace that with a shell scan of the arguments, which reads the `true` in
+  `--json true close-all` as the command and lets `close-all` through.
+- **`pw-idle-watchdog`** is the main process and exits after `PW_IDLE_TIMEOUT`
+  seconds (default 7200) without a call. With `--rm`, that removes the
+  container when the SessionEnd hook never ran (crash, `kill -9`).
+- **Settings are environment variables**, which outrank any `cli.config.json`:
+  `NO_UPDATE_NOTIFIER=1` keeps the CLI from advising the agent to
+  `npm install -g`; `PLAYWRIGHT_MCP_FILE_PATHS=absolute` prints paths the host
+  can open, since the shim mounts the output directory at the same path.
+- **It works under the shim's flags**: read-only root, tmpfs `/tmp` and home,
+  no capabilities, `no-new-privileges`, 4g memory, 2048 pids. Browsers live in
+  `/ms-playwright` so the tmpfs home does not hide them.
+
+**`build-playwright-cli.yml` deviates from the shared workflow in one way:** a
+second smoke step runs the same `smoke-test.sh` under the shim's flags. Keep
+that flag list identical to the shim's; a change on one side alone means CI
+tests a container nobody runs.
+
+Do not add the Chromium headless shell back (the CLI drives full Chromium even
+when headless) or a display server (the containers are headless by design;
+`--headed` fails). Chromium runs with `--no-sandbox`, Playwright's default, so
+the container is the only sandbox — which is why the weekly version check
+exists.
 
 ## LaTeX sidecar design
 
