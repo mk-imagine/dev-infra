@@ -56,13 +56,18 @@ pw-exec screenshot --filename=shot.png >shot.log 2>&1 || { cat shot.log >&2; fai
 [ "$(head -c 4 shot.png | tail -c 3)" = PNG ] || fail "screenshot did not write a PNG"
 
 # close-all and kill-all would close the browsers of other agents sharing the
-# container, so pw-exec refuses them, in every spelling of the session option.
-for args in "close-all" "kill-all" "-s other kill-all" "--session other close-all" "-s=other close-all"; do
+# container, so pw-exec refuses them however the options before them are
+# spelled. A boolean option takes a following true/false as its value, so
+# "--json true close-all" runs close-all.
+for args in "close-all" "kill-all" "-s other kill-all" "--session other close-all" "-s=other close-all" \
+            "--raw false kill-all" "--json true close-all"; do
   # shellcheck disable=SC2086 # split on purpose: each entry is an argument list
   if pw-exec $args >/dev/null 2>&1; then rc=0; else rc=$?; fi
   [ "$rc" = 2 ] || fail "pw-exec $args exited $rc, expected the refusal's 2"
 done
 [ "$(pw-exec --raw eval 'document.title' 2>&1)" = '"pw smoke"' ] || fail "the browser did not survive the refused commands"
+# The refusal keys on the command, not on any argument that happens to match.
+pw-exec type close-all >/dev/null 2>&1 || fail "pw-exec refused 'type close-all', whose command is type"
 
 pw-exec close >/dev/null 2>&1 || fail "close failed"
 

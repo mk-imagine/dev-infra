@@ -259,7 +259,9 @@ What the image promises the shim, all checked by its smoke test:
 
 - **`pw-exec`** records each call in `/tmp/pw-heartbeat` and refuses `close-all`
   and `kill-all`, which would close the browsers of other agents sharing the
-  container.
+  container. It finds the command with the CLI's own `parseArgs`; do not
+  replace that with a shell scan of the arguments, which reads the `true` in
+  `--json true close-all` as the command and lets `close-all` through.
 - **`pw-idle-watchdog`** is the main process and exits after `PW_IDLE_TIMEOUT`
   seconds (default 7200) without a call. With `--rm`, that removes the
   container when the SessionEnd hook never ran (crash, `kill -9`).
