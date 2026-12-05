@@ -1,0 +1,33 @@
+# Squid config for the playwright-egress proxy. pw-egress inserts the optional
+# host-port opt-in at @HOST_ACCESS@ and writes the result to /tmp/squid.conf.
+#
+# The browser container sits on an internal Docker network with no route out;
+# this proxy is its only way to the network. It refuses every destination whose
+# resolved address is local: Docker Desktop's and OrbStack's aliases for the
+# host (OrbStack's host.docker.internal is 0.250.250.254, in 0.0.0.0/8), private
+# and CGNAT ranges, loopback, link-local, benchmarking, multicast and reserved,
+# and the IPv6 equivalents. `dst` is checked on the address Squid resolves and
+# then connects to, so a public name pointing at a local address is refused too.
+http_port 3128
+
+acl local_dst dst 0.0.0.0/8 10.0.0.0/8 100.64.0.0/10 127.0.0.0/8 169.254.0.0/16
+acl local_dst dst 172.16.0.0/12 192.168.0.0/16 198.18.0.0/15 224.0.0.0/3
+acl local_dst dst ::/128 ::1/128 ::ffff:0:0/96 64:ff9b::/96 fc00::/7 fe80::/10 ff00::/8
+
+@HOST_ACCESS@
+http_access deny local_dst
+http_access allow all
+
+# No cache, no disk, nothing written outside /tmp; logs go to the container's output.
+cache deny all
+pid_filename none
+coredump_dir /tmp
+access_log stdio:/dev/stdout
+cache_log /dev/stderr
+logfile_rotate 0
+via off
+forwarded_for delete
+httpd_suppress_version_string on
+shutdown_lifetime 1 seconds
+# The ICMP helper needs raw sockets, which the container's dropped capabilities forbid.
+pinger_enable off
