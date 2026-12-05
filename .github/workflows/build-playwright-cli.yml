@@ -100,10 +100,10 @@ jobs:
             smoke-test:local /smoke-test.sh
 
       # The one step other images do not have: the same smoke test again, under
-      # the flags the host shim starts every container with (mk-imagine/skills,
-      # extras/tools/bin/playwright-cli). A CLI or Chromium bump that only breaks
-      # under a read-only root or without capabilities fails here, not on the
-      # first page an agent opens. Keep this flag list in step with the shim's.
+      # the flags the host-side playwright-cli shim starts every container with.
+      # A CLI or Chromium bump that only breaks under a read-only root or
+      # without capabilities fails here, not on the first page an agent
+      # opens. Keep this flag list in step with the shim's.
       - name: Smoke test under the shim's container flags
         run: |
           docker run --rm --init --entrypoint /bin/sh \

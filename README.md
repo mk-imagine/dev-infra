@@ -329,7 +329,7 @@ Swap `plantuml:local` for `ghcr.io/mk-imagine/plantuml:latest` once the workflow
 
 #### `playwright-cli`
 
-> Standalone image (Node 24, Debian 12 slim) running Microsoft's [Playwright CLI](https://github.com/microsoft/playwright-cli) with a headless Chromium. No parent. Built for one container per Claude Code session: Claude stays on the host and reaches the container through a `playwright-cli` shim in `mk-imagine/skills` (`extras/tools/bin/`).
+> Standalone image (Node 24, Debian 12 slim) running Microsoft's [Playwright CLI](https://github.com/microsoft/playwright-cli) with a headless Chromium. No parent. Built for one container per Claude Code session: Claude stays on the host and reaches the container through a `playwright-cli` shim on the host `PATH`, kept in a separate repository.
 
 **npm (global):** `@playwright/cli` — version pinned via `ARG PLAYWRIGHT_CLI_VERSION`; the weekly **Check Playwright CLI version** workflow fails while a newer release exists, because each release pins its own Chromium
 

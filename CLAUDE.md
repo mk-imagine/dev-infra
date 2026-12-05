@@ -247,8 +247,8 @@ sh .github/scripts/check-playwright-cli-version.sh
 
 ## Playwright CLI image
 
-`playwright-cli` is the container half of a pair. The host half lives in
-`mk-imagine/skills`: a `playwright-cli` shim in `extras/tools/bin/` that starts
+`playwright-cli` is the container half of a pair. The host half lives in a
+separate, private repository: a `playwright-cli` shim on the host `PATH` that starts
 one container per Claude Code session and project and forwards each command
 with `docker exec <container> pw-exec …`, a SessionEnd hook that kills the
 session's containers, and a sync script that copies the CLI's skill out of
