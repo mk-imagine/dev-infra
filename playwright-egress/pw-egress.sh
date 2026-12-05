@@ -1,37 +1,65 @@
 #!/bin/sh
-# pw-egress: runs the playwright-egress proxy for one browser container.
+# pw-egress: the playwright-egress proxy for one browser container.
 #
-#   PW_HOST_PORTS     optional space-separated ports on the host that the browser
-#                     may reach through PW_HOST_NAME, e.g. a dev server: "5173 3000"
-#   PW_HOST_NAME      the host's name for that opt-in (default host.docker.internal);
-#                     only requests to this name are allowed, never its raw address
-#   PW_BROWSER_HOST   the browser container's name; the proxy exits once it fails
-#                     to resolve on their shared network twice in a row (removed
-#                     browser), or if it never resolves within PW_BROWSER_GRACE
-#                     seconds (default 120)
+#   pw-egress                  run Squid; the container's main process
+#   pw-egress set-ports PORTS  replace the host ports the browser may reach;
+#                              applies to the next request, no reload ("" = none)
+#   pw-egress ports            print the ports in effect
+#   pw-egress optin-helper     Squid's external ACL helper (not for direct use)
+#
+# Environment of the main process (docker exec inherits it):
+#   PW_HOST_PORTS      initial host ports, space-separated, e.g. "5173 3000"
+#   PW_HOST_NAME       the host's name (default host.docker.internal); the ports
+#                      are open only to requests naming it, never its raw address
+#   PW_BROWSER_HOST    the browser container's name; the proxy exits once it fails
+#                      to resolve twice in a row (browser removed), or if it never
+#                      resolves within PW_BROWSER_GRACE seconds (default 120)
 #   PW_EGRESS_INTERVAL seconds between those checks (default 15)
 set -eu
+set -f   # no globbing: port lists are split on spaces, never expanded
 
-ports=${PW_HOST_PORTS:-}
-name=${PW_HOST_NAME:-host.docker.internal}
-list=
-for p in $ports; do
-  case $p in ''|*[!0-9]*) echo "pw-egress: PW_HOST_PORTS must be port numbers separated by spaces: '$ports'" >&2; exit 2 ;; esac
-  [ "$p" -ge 1 ] && [ "$p" -le 65535 ] || { echo "pw-egress: port out of range: $p" >&2; exit 2; }
-  list="$list $p"
-done
-case $name in ''|*[!A-Za-z0-9.-]*) echo "pw-egress: bad PW_HOST_NAME: '$name'" >&2; exit 2 ;; esac
-
+template=/etc/pw-egress/squid.conf.in
 conf=/tmp/squid.conf
-access=
-if [ -n "$list" ]; then
-  # -n: match only a request that names the host. Without it Squid looks up a
-  # raw-IP URL's name in reverse DNS, and the host's address would match too.
-  access="acl host_name dstdomain -n $name
-acl host_ports port${list}
-http_access allow host_name host_ports"
-fi
-awk -v access="$access" '{ if ($0 == "@HOST_ACCESS@") print access; else print }' /etc/pw-egress/squid.conf.in > "$conf"
+state=/tmp/pw-host-ports
+
+die() { echo "pw-egress: $*" >&2; exit 2; }
+
+# Validated ports, sorted and deduplicated, on one line. Validate before the
+# pipeline: a die inside it would only end the pipeline's subshell.
+normalize() {
+  for p in $1; do
+    case $p in ''|0*|*[!0-9]*) die "ports must be numbers from 1 to 65535 separated by spaces: '$1'" ;; esac
+    { [ "${#p}" -le 5 ] && [ "$p" -le 65535 ]; } || die "port out of range: $p"
+  done
+  for p in $1; do echo "$p"; done | sort -n -u | tr '\n' ' ' | sed 's/ $//'
+}
+
+set_ports() {
+  ports=$(normalize "$1")
+  printf '%s\n' "$ports" > "$state.new"
+  mv -f "$state.new" "$state"
+}
+
+case ${1:-run} in
+  set-ports) [ $# = 2 ] || die "usage: pw-egress set-ports 'PORT ...'"; set_ports "$2"; exit 0 ;;
+  ports) cat "$state"; exit 0 ;;
+  optin-helper)
+    # One request per line from Squid: the port. Answer OK if it is listed.
+    while read -r port _; do
+      allowed=
+      read -r allowed < "$state" || true
+      case $port in ''|*[!0-9]*) echo ERR; continue ;; esac
+      case " $allowed " in *" $port "*) echo OK ;; *) echo ERR ;; esac
+    done
+    exit 0 ;;
+  run) ;;
+  *) die "unknown command: $1" ;;
+esac
+
+name=${PW_HOST_NAME:-host.docker.internal}
+case $name in ''|*[!A-Za-z0-9.-]*) die "bad PW_HOST_NAME: '$name'" ;; esac
+set_ports "${PW_HOST_PORTS:-}"
+sed "s/@HOST_NAME@/$name/" "$template" > "$conf"
 squid -k parse -f "$conf" >/dev/null 2>&1 || { squid -k parse -f "$conf"; exit 2; }
 
 squid -N -f "$conf" &

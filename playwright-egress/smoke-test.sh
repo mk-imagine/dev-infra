@@ -66,6 +66,7 @@ expect "$denied" CONNECT localhost:9
 
 # Opt-in: only the named host and the listed ports, never the raw address.
 proxy optin PW_HOST_NAME=localhost "PW_HOST_PORTS=9 5173"
+[ "$(pw-egress ports)" = "9 5173" ] || fail "pw-egress ports printed '$(pw-egress ports)', expected '9 5173'"
 expect "$allowed" GET http://localhost:9/
 expect "$allowed" CONNECT localhost:9
 expect "$denied" GET http://localhost:10/
@@ -75,11 +76,24 @@ expect "$denied" GET http://10.1.2.3:9/
 for _ in $(seq 25); do grep -Eq 'TCP_DENIED/403 [0-9]+ GET http://localhost:10/' /tmp/pw-egress-optin.log && break; sleep 0.2; done
 grep -Eq 'TCP_DENIED/403 [0-9]+ GET http://localhost:10/' /tmp/pw-egress-optin.log || fail "the access log did not reach the container's output"
 
-# Bad opt-ins are refused before Squid starts.
-for bad in "PW_HOST_PORTS=80;rm" "PW_HOST_PORTS=0" "PW_HOST_PORTS=70000" "PW_HOST_NAME=a b"; do
-  if env PW_HOST_PORTS=1 "$bad" pw-egress >/dev/null 2>&1; then rc=0; else rc=$?; fi
-  [ "$rc" = 2 ] || fail "pw-egress with $bad exited $rc, expected 2"
+# set-ports changes the running proxy's opt-in for the very next request.
+pw-egress set-ports "10 10"
+[ "$(pw-egress ports)" = 10 ] || fail "after set-ports '10 10', pw-egress ports printed '$(pw-egress ports)'"
+expect "$allowed" GET http://localhost:10/
+expect "$denied" GET http://localhost:9/
+pw-egress set-ports ""
+expect "$denied" GET http://localhost:10/
+
+# Bad ports are refused, and leave the opt-in as it was.
+for bad in "80;rm" "0" "080" "70000" "99999999999999999999" "-1" "80 x" "*"; do
+  if pw-egress set-ports "$bad" >/dev/null 2>&1; then rc=0; else rc=$?; fi
+  [ "$rc" = 2 ] || fail "pw-egress set-ports '$bad' exited $rc, expected 2"
+  if env PW_HOST_PORTS="$bad" pw-egress >/dev/null 2>&1; then rc=0; else rc=$?; fi
+  [ "$rc" = 2 ] || fail "pw-egress with PW_HOST_PORTS='$bad' exited $rc, expected 2"
 done
+[ -z "$(pw-egress ports)" ] || fail "a refused set-ports changed the opt-in to '$(pw-egress ports)'"
+if env PW_HOST_NAME="a b" pw-egress >/dev/null 2>&1; then rc=0; else rc=$?; fi
+[ "$rc" = 2 ] || fail "pw-egress with PW_HOST_NAME='a b' exited $rc, expected 2"
 
 # The proxy exits on its own once its browser is gone (here: never resolves).
 kill "$pid"; wait "$pid" 2>/dev/null || true; pid=

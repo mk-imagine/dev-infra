@@ -367,12 +367,13 @@ Chromium runs with `--no-sandbox` (Playwright's default), so the container is th
 **apt:** `squid`
 
 **Helpers:**
-- `pw-egress` — the main process: writes `/tmp/squid.conf` from `/etc/pw-egress/squid.conf.in` and the environment, runs Squid in the foreground as `devuser`, and exits once its browser container stops resolving
+- `pw-egress` — the main process: writes `/tmp/squid.conf` from `/etc/pw-egress/squid.conf.in`, runs Squid in the foreground as `devuser`, and exits once its browser container stops resolving
+- `pw-egress set-ports "5173 3000"` — replaces the host ports the browser may reach, from the next request on, with no reload (`""` closes them all); `pw-egress ports` prints them. Squid reads the list through `pw-egress optin-helper`, an external ACL helper
 
 **Refuses** every destination whose *resolved* address is local: `0.0.0.0/8` (OrbStack's `host.docker.internal` is `0.250.250.254`), private and CGNAT ranges (Docker Desktop's host is `192.168.65.254`), loopback, link-local (cloud metadata), benchmarking, multicast/reserved, and their IPv6 equivalents. A public name that resolves to a local address is refused too.
 
 **Environment:**
-- `PW_HOST_PORTS` — optional ports on the host the browser may reach, e.g. a dev server (`"5173 3000"`); allowed only for requests that name `PW_HOST_NAME`, never its raw address
+- `PW_HOST_PORTS` — the host ports the browser may reach at start, e.g. a dev server (`"5173 3000"`); default none. Open only to requests that name `PW_HOST_NAME`, never its raw address
 - `PW_HOST_NAME` — the host's name for that opt-in (default `host.docker.internal`)
 - `PW_BROWSER_HOST` — the browser container's name; the proxy exits once it stops resolving, or if it never resolves within `PW_BROWSER_GRACE` seconds (default 120)
 
@@ -382,10 +383,10 @@ Chromium runs with `--no-sandbox` (Playwright's default), so the container is th
 docker run -d --rm --init --name pw-<session>-<hash>-proxy \
   --cap-drop=ALL --security-opt no-new-privileges --read-only \
   --tmpfs /tmp:rw,nosuid,nodev,size=64m --memory 256m --pids-limit 256 \
-  --network pw-<session>-<hash> \
+  --network pw-<session>-<hash> --network pw-egress \
   -e PW_BROWSER_HOST=pw-<session>-<hash> [-e PW_HOST_PORTS="5173"] \
   ghcr.io/mk-imagine/playwright-egress@<digest>
-docker network connect pw-egress pw-<session>-<hash>-proxy
+docker exec pw-<session>-<hash>-proxy pw-egress set-ports "5173 3000"   # later, to change them
 ```
 
 ---

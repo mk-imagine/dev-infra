@@ -289,10 +289,14 @@ What `playwright-egress` promises the shim, all checked by its smoke test:
   Desktop's `192.168.65.254`), loopback, link-local, benchmarking,
   multicast/reserved, and the IPv6 equivalents, so a public name that resolves
   to one is refused too. Do not narrow the list to named hosts.
-- **`PW_HOST_PORTS` opens only the listed host ports, only by name**
-  (`PW_HOST_NAME`, default `host.docker.internal`). The ACL is
-  `dstdomain -n`; do not drop `-n`: without it Squid looks up a raw-IP URL's
-  name in reverse DNS, and the host's address would match the name.
+- **Host ports open only by name, only when listed.** `PW_HOST_PORTS` sets
+  them at start and `pw-egress set-ports` replaces them in the running proxy,
+  effective from the next request: Squid asks `pw-egress optin-helper`, which
+  reads `/tmp/pw-host-ports` on each request to the host's name, so nothing
+  reloads and the browser's connection to the proxy never drops. The name ACL is
+  `dstdomain -n` (`PW_HOST_NAME`, default `host.docker.internal`); do not drop
+  `-n`: without it Squid looks up a raw-IP URL's name in reverse DNS, and the
+  host's address would match the name.
 - **It exits once its browser is gone** (`PW_BROWSER_HOST` stops resolving),
   so `--rm` removes it after the browser's idle watchdog or a lost hook.
 - **It works under the shim's flags**: read-only root, tmpfs `/tmp`, no

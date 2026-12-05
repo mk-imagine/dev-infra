@@ -1,5 +1,5 @@
-# Squid config for the playwright-egress proxy. pw-egress inserts the optional
-# host-port opt-in at @HOST_ACCESS@ and writes the result to /tmp/squid.conf.
+# Squid config for the playwright-egress proxy. pw-egress fills in @HOST_NAME@
+# and writes the result to /tmp/squid.conf.
 #
 # The browser container sits on an internal Docker network with no route out;
 # this proxy is its only way to the network. It refuses every destination whose
@@ -14,7 +14,14 @@ acl local_dst dst 0.0.0.0/8 10.0.0.0/8 100.64.0.0/10 127.0.0.0/8 169.254.0.0/16
 acl local_dst dst 172.16.0.0/12 192.168.0.0/16 198.18.0.0/15 224.0.0.0/3
 acl local_dst dst ::/128 ::1/128 ::ffff:0:0/96 64:ff9b::/96 fc00::/7 fe80::/10 ff00::/8
 
-@HOST_ACCESS@
+# The host-port opt-in: requests that name the host (never its raw address:
+# -n turns off the reverse lookup that would let the address match the name)
+# to a port listed in /tmp/pw-host-ports. pw-egress's helper reads that file on
+# every such request, so `pw-egress set-ports` applies at once, without a reload.
+acl host_name dstdomain -n @HOST_NAME@
+external_acl_type host_optin ttl=0 negative_ttl=0 children-startup=1 children-max=4 %>rP /usr/local/bin/pw-egress optin-helper
+acl host_ports external host_optin
+http_access allow host_name host_ports
 http_access deny local_dst
 http_access allow all
 
