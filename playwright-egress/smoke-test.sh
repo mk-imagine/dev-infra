@@ -53,6 +53,8 @@ allowed="503 ERR_CONNECT_FAIL"   # allowed through, but nothing listens there
 
 # Default: every local destination is refused, by address or by a name that resolves to one.
 proxy default
+[ -z "$(pw-egress ports)" ] || fail "with no PW_HOST_PORTS, pw-egress ports printed '$(pw-egress ports)'"
+[ ! -e /tmp/pw-host-ports ] || fail "with no PW_HOST_PORTS, pw-egress wrote /tmp/pw-host-ports at start"
 expect "$denied" GET http://127.0.0.1:9/
 expect "$denied" GET http://localhost:9/
 expect "$denied" GET http://0.250.250.254:9/       # OrbStack's host.docker.internal
@@ -63,6 +65,16 @@ expect "$denied" GET 'http://[::1]:9/'
 expect "$denied" GET 'http://[::ffff:127.0.0.1]:9/'
 expect "$denied" CONNECT 127.0.0.1:443
 expect "$denied" CONNECT localhost:9
+
+# The shim's way: start with no ports, then set-ports while the proxy runs.
+proxy late PW_HOST_NAME=localhost
+[ ! -e /tmp/pw-host-ports ] || fail "with no PW_HOST_PORTS, pw-egress wrote /tmp/pw-host-ports at start"
+expect "$denied" GET http://localhost:9/
+pw-egress set-ports 9
+expect "$allowed" GET http://localhost:9/
+pw-egress set-ports ""
+expect "$denied" GET http://localhost:9/
+rm -f /tmp/pw-host-ports
 
 # Opt-in: only the named host and the listed ports, never the raw address.
 proxy optin PW_HOST_NAME=localhost "PW_HOST_PORTS=9 5173"

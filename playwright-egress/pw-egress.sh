@@ -8,7 +8,9 @@
 #   pw-egress optin-helper     Squid's external ACL helper (not for direct use)
 #
 # Environment of the main process (docker exec inherits it):
-#   PW_HOST_PORTS      initial host ports, space-separated, e.g. "5173 3000"
+#   PW_HOST_PORTS      initial host ports, space-separated, e.g. "5173 3000";
+#                      only read when set, so a set-ports that runs while the
+#                      proxy starts is never overwritten (no file = no ports)
 #   PW_HOST_NAME       the host's name (default host.docker.internal); the ports
 #                      are open only to requests naming it, never its raw address
 #   PW_BROWSER_HOST    the browser container's name; the proxy exits once it fails
@@ -42,12 +44,12 @@ set_ports() {
 
 case ${1:-run} in
   set-ports) [ $# = 2 ] || die "usage: pw-egress set-ports 'PORT ...'"; set_ports "$2"; exit 0 ;;
-  ports) cat "$state"; exit 0 ;;
+  ports) [ ! -e "$state" ] || cat "$state"; exit 0 ;;
   optin-helper)
     # One request per line from Squid: the port. Answer OK if it is listed.
     while read -r port _; do
       allowed=
-      read -r allowed < "$state" || true
+      [ ! -r "$state" ] || read -r allowed < "$state" || true
       case $port in ''|*[!0-9]*) echo ERR; continue ;; esac
       case " $allowed " in *" $port "*) echo OK ;; *) echo ERR ;; esac
     done
@@ -58,7 +60,7 @@ esac
 
 name=${PW_HOST_NAME:-host.docker.internal}
 case $name in ''|*[!A-Za-z0-9.-]*) die "bad PW_HOST_NAME: '$name'" ;; esac
-set_ports "${PW_HOST_PORTS:-}"
+[ -z "${PW_HOST_PORTS+set}" ] || set_ports "$PW_HOST_PORTS"
 sed "s/@HOST_NAME@/$name/" "$template" > "$conf"
 squid -k parse -f "$conf" >/dev/null 2>&1 || { squid -k parse -f "$conf"; exit 2; }
 
