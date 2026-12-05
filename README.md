@@ -23,6 +23,7 @@ All images live under `ghcr.io/mk-imagine/`:
 | [`py-torch-cuda`](#py-torch-cuda) | GPU PyTorch — CUDA wheels, no Jupyter, amd64-only | `py-torch-cuda/` |
 | [`plantuml`](#plantuml) | PlantUML CLI — JRE + Graphviz + pinned `plantuml.jar` | `plantuml/` |
 | [`playwright-cli`](#playwright-cli) | Playwright CLI + Chromium — one headless browser container per Claude Code session | `playwright-cli/` |
+| [`playwright-egress`](#playwright-egress) | Squid egress proxy for a `playwright-cli` browser — refuses the host and every local network | `playwright-egress/` |
 
 ### Image dependencies
 
@@ -350,12 +351,43 @@ docker run -d --rm --init --name pw-<session>-<hash> \
   --tmpfs /tmp:rw,nosuid,nodev,size=1g \
   --tmpfs /home/devuser:rw,nosuid,nodev,uid=1000,gid=1000,size=512m \
   --memory 4g --pids-limit 2048 \
+  --network pw-<session>-<hash> \
+  -e PLAYWRIGHT_MCP_PROXY_SERVER=http://pw-<session>-<hash>-proxy:3128 \
   -v "$OUT:$OUT" -e PLAYWRIGHT_MCP_OUTPUT_DIR="$OUT" \
   ghcr.io/mk-imagine/playwright-cli@<digest>
 docker exec -w "$OUT" pw-<session>-<hash> pw-exec open https://example.com
 ```
 
-Chromium runs with `--no-sandbox` (Playwright's default), so the container is the only sandbox around pages the agent visits.
+Chromium runs with `--no-sandbox` (Playwright's default), so the container is the only sandbox around pages the agent visits. Its network `pw-<session>-<hash>` is created with `--internal` and has no route out: the browser reaches the web only through its [`playwright-egress`](#playwright-egress) proxy.
+
+#### `playwright-egress`
+
+> Standalone image (Debian 12 slim) running Squid as the only way out for one `playwright-cli` browser. No parent. Chromium's local-network protection blocks a page's own requests to services on the host but not navigations the page starts, so without this a visited page could send requests to anything listening on the host.
+
+**apt:** `squid`
+
+**Helpers:**
+- `pw-egress` — the main process: writes `/tmp/squid.conf` from `/etc/pw-egress/squid.conf.in`, runs Squid in the foreground as `devuser`, and exits once its browser container stops resolving
+- `pw-egress set-ports "5173 3000"` — replaces the host ports the browser may reach, from the next request on, with no reload (`""` closes them all); `pw-egress ports` prints them. Squid reads the list through `pw-egress optin-helper`, an external ACL helper
+
+**Refuses** every destination whose *resolved* address is local: `0.0.0.0/8` (OrbStack's `host.docker.internal` is `0.250.250.254`), private and CGNAT ranges (Docker Desktop's host is `192.168.65.254`), loopback, link-local (cloud metadata), benchmarking, multicast/reserved, and their IPv6 equivalents. A public name that resolves to a local address is refused too.
+
+**Environment:**
+- `PW_HOST_PORTS` — the host ports the browser may reach at start, e.g. a dev server (`"5173 3000"`); default none. Open only to requests that name `PW_HOST_NAME`, never its raw address
+- `PW_HOST_NAME` — the host's name for that opt-in (default `host.docker.internal`)
+- `PW_BROWSER_HOST` — the browser container's name; the proxy exits once it stops resolving, or if it never resolves within `PW_BROWSER_GRACE` seconds (default 120)
+
+**Usage:** the shim starts one per browser, on the browser's internal network and a shared egress network:
+
+```bash
+docker run -d --rm --init --name pw-<session>-<hash>-proxy \
+  --cap-drop=ALL --security-opt no-new-privileges --read-only \
+  --tmpfs /tmp:rw,nosuid,nodev,size=64m --memory 256m --pids-limit 256 \
+  --network pw-<session>-<hash> --network pw-egress \
+  -e PW_BROWSER_HOST=pw-<session>-<hash> [-e PW_HOST_PORTS="5173"] \
+  ghcr.io/mk-imagine/playwright-egress@<digest>
+docker exec pw-<session>-<hash>-proxy pw-egress set-ports "5173 3000"   # later, to change them
+```
 
 ---
 
@@ -395,6 +427,7 @@ published:
 | `build-latex-base.yml` | `latex-base/` | — (standalone) |
 | `build-plantuml.yml` | `plantuml/` | — (standalone) |
 | `build-playwright-cli.yml` | `playwright-cli/` | — (standalone) |
+| `build-playwright-egress.yml` | `playwright-egress/` | — (standalone) |
 | `build-r-stats-base.yml` | `r-stats-base/` | `build-r-stats-psy.yml` |
 | `build-r-stats-psy.yml` | `r-stats-psy/` | — |
 | `build-py-sci-base.yml` | `py-sci-base/` | `build-py-sci-jupyter.yml`, `build-py-sci-psy.yml` |
@@ -410,8 +443,9 @@ published:
 All workflows also support `workflow_dispatch` for manual rebuilds
 (`gh workflow run <name>.yml`, or the Actions UI "Run workflow" button).
 
-`build-playwright-cli.yml` runs its smoke test twice: once like every other image,
-and once under the hardening flags the host shim starts its containers with.
+`build-playwright-cli.yml` and `build-playwright-egress.yml` run their smoke tests
+twice: once like every other image, and once under the hardening flags the host
+shim starts their containers with.
 
 Three more workflows check the repository instead of building an image.
 **Checks** (`checks.yml`) runs on every pull request: `actionlint`, `shellcheck`,
