@@ -52,10 +52,14 @@ def inc(n):
 
 
 class FakeKeePassXC:
-    def __init__(self, locked=False, accept=True, entries=(), bad_nonce=False):
+    # locked: the database starts locked. unlocks: the user unlocks it after the first request with
+    # triggerUnlock, which KeePassXC answers at once and follows later with a database-unlocked notice;
+    # without it, KeePassXC closes the connection once it has answered (None tells run() to close).
+    def __init__(self, locked=False, accept=True, entries=(), bad_nonce=False, unlocks=False):
         self.sk = PrivateKey.generate()
         self.box = None
         self.locked, self.accept, self.entries, self.bad_nonce = locked, accept, list(entries), bad_nonce
+        self.unlocks = unlocks
         self.actions, self.urls, self.id_key = [], [], None
 
     def handle(self, req):
@@ -79,7 +83,12 @@ class FakeKeePassXC:
             return [{"action": action, "errorCode": str(code), "error": text}]
 
         if action == "get-databasehash":
-            return err(1, "Database not opened") if self.locked else ok({"hash": "0" * 64})
+            if not self.locked:
+                return ok({"hash": "0" * 64})
+            if req.get("triggerUnlock") == "true" and self.unlocks:
+                self.locked = False
+                return err(1, "Database not opened") + [{"action": "database-unlocked"}]
+            return err(1, "Database not opened") + [None]
         if action == "associate":
             self.id_key = msg["idKey"]
             return ok({"id": "smoke", "hash": "0" * 64})
@@ -121,6 +130,9 @@ def run(kp, *args):
                 relay.append(frame)
                 continue
             for reply in kp.handle(frame):
+                if reply is None:
+                    p.stdin.close()
+                    break
                 data = json.dumps(reply).encode()
                 p.stdin.write(struct.pack("=I", len(data)) + data)
                 p.stdin.flush()
@@ -189,6 +201,14 @@ for case, kp in (("refused", FakeKeePassXC(accept=False, entries=[alice])),
         fail(f"{case}: exit {rc}, relay {relay}")
     if {"get-logins", "lock-database"} & set(kp.actions):
         fail(f"{case}: sent {kp.actions}")
+
+# A locked database: the client waits for the unlock KeePassXC announces, then carries on.
+kp = FakeKeePassXC(locked=True, unlocks=True, entries=[alice])
+rc, relay, err = run(kp, "login", "https://example.test/", "--connection", CONN)
+if rc != 0 or [r.get("relay") for r in relay] != ["login"] or "unlock it in KeePassXC" not in err:
+    fail(f"unlock while waiting: exit {rc}, relay {[r.get('relay') for r in relay]}, stderr {err!r}")
+if kp.actions[:3] != ["change-public-keys", "get-databasehash", "get-databasehash"] or not kp.locked:
+    fail(f"unlock while waiting: sent {kp.actions}")
 
 # No login for the site.
 rc, relay, err = run(FakeKeePassXC(), "login", "https://example.test/", "--connection", CONN)

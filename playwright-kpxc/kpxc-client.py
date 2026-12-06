@@ -60,7 +60,9 @@ HINTS = {
 
 
 class Failure(Exception):
-    pass
+    def __init__(self, message, code=""):
+        super().__init__(message)
+        self.code = code   # KeePassXC's errorCode, when it sent one
 
 
 def status(msg):
@@ -143,7 +145,7 @@ class KeePassXC:
         send(msg)
         r = self._await(action)
         if "message" not in r:
-            raise Failure(describe(r))
+            raise Failure(describe(r), str(r.get("errorCode", "")))
         if r.get("nonce") != b64(increment(nonce)):
             raise Failure(f"KeePassXC's {action} reply carried the wrong nonce")
         try:
@@ -151,7 +153,7 @@ class KeePassXC:
         except (CryptoError, binascii.Error, ValueError):
             raise Failure(f"KeePassXC's {action} reply did not decrypt") from None
         if reply.get("success") != "true":
-            raise Failure(describe(reply))
+            raise Failure(describe(reply), str(reply.get("errorCode", "")))
         return reply
 
 
@@ -185,9 +187,22 @@ def pick(entries, username):
     return matches[0]
 
 
+def open_database(k):
+    """Have the selected database unlocked. With it locked, KeePassXC brings up its unlock window and
+    answers at once; it announces the unlock later, to every client, with an unrequested notice."""
+    try:
+        k.request("get-databasehash", triggerUnlock="true")
+    except Failure as e:
+        if e.code != "1":
+            raise
+        status("the selected database is locked: unlock it in KeePassXC")
+        k._await("database-unlocked")
+        k.request("get-databasehash")
+
+
 def connect():
     k = KeePassXC()
-    k.request("get-databasehash", triggerUnlock="true")
+    open_database(k)
     id_key = b64(bytes(PrivateKey.generate().public_key))
     status("waiting for approval in KeePassXC: name the connection in its dialog")
     r = k.request("associate", {"key": b64(k.public_key), "idKey": id_key})
@@ -208,7 +223,7 @@ def check(path):
 def login(url, username, path):
     c = load_connection(path)
     k = KeePassXC()
-    k.request("get-databasehash", triggerUnlock="true")
+    open_database(k)
     k.request("test-associate", {"id": c["id"], "key": c["idKey"]})
     status(f"asking KeePassXC for the login for {url}; allow it in KeePassXC's dialog")
     try:

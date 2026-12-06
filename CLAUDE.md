@@ -325,6 +325,10 @@ protocol:
   connection was not made in.
 - **It refuses a reply whose nonce is not the request's plus one** before
   using anything in it.
+- **It waits for the user to unlock.** KeePassXC answers a locked database at
+  once (error 1), after bringing up its unlock window, and announces the unlock
+  later with an unrequested `database-unlocked` notice; `connect` and `login`
+  wait for that notice and ask again. The helper's timeout bounds the wait.
 - **It works under the helper's flags**: no network, read-only root, tmpfs
   `/tmp`, no capabilities, 128m memory, 64 pids. The stored connection is
   mounted read-only at `/run/kpxc/connection.json`, a directory the image makes
