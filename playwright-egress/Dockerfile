@@ -2,9 +2,13 @@ FROM debian:12-slim
 
 ENV DEBIAN_FRONTEND=noninteractive
 
-# 1. Squid, from Debian 12's security-supported package
+# 1. Squid, from Debian 12's security-supported package. The upgrade brings the
+#    packages already in debian:12-slim (zlib, PAM and others) up to the security
+#    archive too: the base tag is rebuilt only every few weeks, and this image is
+#    the browser's only way out. The weekly rebuild runs this layer fresh.
 COPY apt-packages.txt /tmp/
-RUN apt-get update && apt-get install -y --no-install-recommends \
+RUN apt-get update && apt-get upgrade -y \
+    && apt-get install -y --no-install-recommends \
     $(cat /tmp/apt-packages.txt) \
     && rm -rf /var/lib/apt/lists/*
 
