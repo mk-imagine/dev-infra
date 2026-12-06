@@ -28,7 +28,9 @@ port=8173
 node -e '
   require("http").createServer((req, res) => {
     res.setHeader("content-type", "text/html");
-    res.end("<title>pw smoke</title><h1>smoke page</h1>");
+    res.end(req.url === "/login"
+      ? "<title>pw login</title><form><input name=u><input type=password name=p></form>"
+      : "<title>pw smoke</title><h1>smoke page</h1>");
   }).listen(Number(process.argv[1]), "127.0.0.1");
 ' "$port" &
 server=$!
@@ -68,6 +70,39 @@ done
 [ "$(pw-exec --raw eval 'document.title' 2>&1)" = '"pw smoke"' ] || fail "the browser did not survive the refused commands"
 # The refusal keys on the command, not on any argument that happens to match.
 pw-exec type close-all >/dev/null 2>&1 || fail "pw-exec refused 'type close-all', whose command is type"
+
+# fill-secret fills the text on stdin into a field, so a password never appears
+# on a command line, and keeps it out of everything the CLI prints. The text is
+# kept in a file so that no check below puts it on a command line either.
+od -An -N12 -tx1 /dev/urandom | tr -d ' \n' >secret
+secret=$(cat secret)
+pw-exec goto "http://127.0.0.1:$port/login" >goto.log 2>&1 || { cat goto.log >&2; fail "goto /login failed"; }
+# A playwright-cli first on PATH records its arguments, so a fill-secret that
+# ran the CLI with the text as an argument fails here even though that process
+# is gone before the /proc scan below.
+mkdir bin
+printf '#!/bin/sh\nprintf "%%s\\n" "$*" >>%s/cli-args\nexec %s "$@"\n' "$out" "$(command -v playwright-cli)" >bin/playwright-cli
+chmod 755 bin/playwright-cli
+rm -f /tmp/pw-heartbeat
+PATH="$out/bin:$PATH" pw-exec fill-secret 'input[type=password]' <secret >fill.log 2>&1 \
+  || { grep -vF -f secret fill.log >&2; fail "fill-secret failed"; }
+if [ -f cli-args ] && grep -qF -f secret cli-args; then fail "fill-secret ran playwright-cli with the text as an argument"; fi
+[ -f /tmp/pw-heartbeat ] || fail "fill-secret did not record the call in /tmp/pw-heartbeat for the idle watchdog"
+if grep -qF -f secret fill.log; then fail "fill-secret printed the text it filled"; fi
+[ "$(pw-exec --raw eval "document.querySelector('input[type=password]').value" 2>&1)" = "\"$secret\"" ] \
+  || fail "fill-secret did not fill the field with the text on stdin"
+for f in /proc/[0-9]*/cmdline; do
+  if tr '\0' ' ' <"$f" 2>/dev/null | grep -qF -f secret; then
+    fail "a process has the filled text on its command line: $f"
+  fi
+done
+for input in '' 'two
+lines'; do
+  if printf '%s\n' "$input" | pw-exec fill-secret 'input[type=password]' >/dev/null 2>&1; then rc=0; else rc=$?; fi
+  [ "$rc" = 2 ] || fail "fill-secret exited $rc for stdin '$input', expected the refusal's 2"
+done
+if pw-exec fill-secret </dev/null >/dev/null 2>&1; then rc=0; else rc=$?; fi
+[ "$rc" = 2 ] || fail "fill-secret with no target exited $rc, expected the refusal's 2"
 
 pw-exec close >/dev/null 2>&1 || fail "close failed"
 

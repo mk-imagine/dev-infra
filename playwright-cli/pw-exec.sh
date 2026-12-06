@@ -4,7 +4,16 @@
 # Records the call for pw-idle-watchdog, and refuses the two commands that would
 # close every browser in the container: a Claude Code session's subagents share
 # its container, each with its own named browser.
+#
+# `pw-exec fill-secret <target>` is not a CLI command: it runs pw-fill-secret,
+# which fills the text on stdin so that it never appears on a command line. It
+# must come first; the browser is chosen with PLAYWRIGHT_CLI_SESSION, not -s.
 set -eu
+
+if [ "${1:-}" = fill-secret ]; then
+  shift
+  exec pw-fill-secret "$@"
+fi
 
 # Identify the command with the CLI's own parser (the parseArgs its entry point
 # calls), not a reimplementation: its boolean options take a following "true"

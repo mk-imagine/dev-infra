@@ -28,8 +28,9 @@ RUN usermod -l devuser -d /home/devuser -m node && groupmod -n devuser node
 # 4. The helpers the host shim calls, and a fixed path to the CLI's own skill
 #    for the host's sync script to copy out of this exact image.
 COPY pw-exec.sh /usr/local/bin/pw-exec
+COPY pw-fill-secret.js /usr/local/bin/pw-fill-secret
 COPY pw-idle-watchdog.sh /usr/local/bin/pw-idle-watchdog
-RUN chmod 755 /usr/local/bin/pw-exec /usr/local/bin/pw-idle-watchdog \
+RUN chmod 755 /usr/local/bin/pw-exec /usr/local/bin/pw-fill-secret /usr/local/bin/pw-idle-watchdog \
     && mkdir -p /opt/playwright-cli \
     && ln -s /usr/local/lib/node_modules/@playwright/cli/skills/playwright-cli /opt/playwright-cli/skill
 

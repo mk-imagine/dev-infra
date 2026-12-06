@@ -24,6 +24,7 @@ All images live under `ghcr.io/mk-imagine/`:
 | [`plantuml`](#plantuml) | PlantUML CLI — JRE + Graphviz + pinned `plantuml.jar` | `plantuml/` |
 | [`playwright-cli`](#playwright-cli) | Playwright CLI + Chromium — one headless browser container per Claude Code session | `playwright-cli/` |
 | [`playwright-egress`](#playwright-egress) | Squid egress proxy for a `playwright-cli` browser — refuses the host and every local network | `playwright-egress/` |
+| [`playwright-kpxc`](#playwright-kpxc) | KeePassXC browser-protocol client — fetches one login for a host helper to fill into a `playwright-cli` browser | `playwright-kpxc/` |
 
 ### Image dependencies
 
@@ -338,6 +339,7 @@ Swap `plantuml:local` for `ghcr.io/mk-imagine/plantuml:latest` once the workflow
 
 **Helpers:**
 - `pw-exec` — what the shim runs through `docker exec`; records each call for the watchdog and refuses `close-all`/`kill-all`, which would close other agents' browsers in the same container
+- `pw-exec fill-secret <target>` (`pw-fill-secret`) — fills the text on stdin into a field, so a password never appears on a command line (`ps`, `docker top`), and redacts it from the CLI's output; used by a host login helper with [`playwright-kpxc`](#playwright-kpxc)
 - `pw-idle-watchdog` — the container's main process; exits after `PW_IDLE_TIMEOUT` seconds (default 7200) with no call, which removes a container started with `--rm`
 - `/opt/playwright-cli/skill/` — the CLI's own agent skill, for the host's sync script to copy out of this exact image
 
@@ -389,6 +391,29 @@ docker run -d --rm --init --name pw-<session>-<hash>-proxy \
 docker exec pw-<session>-<hash>-proxy pw-egress set-ports "5173 3000"   # later, to change them
 ```
 
+#### `playwright-kpxc`
+
+> Standalone image (Python 3.13 slim) holding a client for KeePassXC's browser-integration protocol. No parent. Built for a host-side login helper, kept in a separate repository, that fills a password into a `playwright-cli` browser without the agent seeing it: the helper runs this client with no network, connects its stdin and stdout to `keepassxc-proxy` (the relay KeePassXC ships for browser extensions), and hands the login it gets back to `pw-exec fill-secret`.
+
+**pip:** `pynacl` — NaCl `crypto_box`, which KeePassXC's protocol encrypts every message with
+
+**Helper:** `kpxc-client`
+- `connect` — asks KeePassXC to approve the client; the user names the connection in KeePassXC, which stores it in the selected database
+- `status` — no dialogs: whether the selected database is unlocked and accepts the stored connection
+- `login URL [--as USERNAME]` — fetches the login for URL (KeePassXC asks the user to allow it), then locks the selected database
+
+Every frame `kpxc-client` writes to stdout goes on to KeePassXC, except frames with a top-level `relay` key: those carry results for the helper, which must never forward them, and they are the only place a password appears. Status lines on stderr never contain one. KeePassXC checks a connection against the database selected in its window, so a connection made in a database of its own reaches no other database.
+
+**Usage:** the helper runs one client per request, with stdin and stdout connected to `keepassxc-proxy`, under these flags (CI's second smoke step uses the same set):
+
+```bash
+docker run -i --rm --init --network none \
+  --cap-drop=ALL --security-opt no-new-privileges --read-only \
+  --tmpfs /tmp:rw,nosuid,nodev,size=16m --memory 128m --pids-limit 64 \
+  -v "$CONNECTION:/run/kpxc/connection.json:ro" \
+  ghcr.io/mk-imagine/playwright-kpxc@<digest> kpxc-client login https://example.com/
+```
+
 ---
 
 ### Pulling images
@@ -428,6 +453,7 @@ published:
 | `build-plantuml.yml` | `plantuml/` | — (standalone) |
 | `build-playwright-cli.yml` | `playwright-cli/` | — (standalone) |
 | `build-playwright-egress.yml` | `playwright-egress/` | — (standalone) |
+| `build-playwright-kpxc.yml` | `playwright-kpxc/` | — (standalone) |
 | `build-r-stats-base.yml` | `r-stats-base/` | `build-r-stats-psy.yml` |
 | `build-r-stats-psy.yml` | `r-stats-psy/` | — |
 | `build-py-sci-base.yml` | `py-sci-base/` | `build-py-sci-jupyter.yml`, `build-py-sci-psy.yml` |
@@ -443,9 +469,10 @@ published:
 All workflows also support `workflow_dispatch` for manual rebuilds
 (`gh workflow run <name>.yml`, or the Actions UI "Run workflow" button).
 
-`build-playwright-cli.yml` and `build-playwright-egress.yml` run their smoke tests
-twice: once like every other image, and once under the hardening flags the host
-shim starts their containers with.
+`build-playwright-cli.yml`, `build-playwright-egress.yml` and
+`build-playwright-kpxc.yml` run their smoke tests twice: once like every other
+image, and once under the hardening flags the host shim (or, for
+`playwright-kpxc`, the host login helper) starts their containers with.
 
 `build-playwright-egress.yml` also runs every Monday. Its scheduled and manual
 runs build without the layer cache, so the image picks up that week's Debian

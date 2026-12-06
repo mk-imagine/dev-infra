@@ -1,0 +1,3 @@
+# NaCl's crypto_box (X25519 + XSalsa20-Poly1305), which KeePassXC's browser
+# protocol encrypts every message with. The standard library has no XSalsa20.
+pynacl==1.6.2
