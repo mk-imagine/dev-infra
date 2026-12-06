@@ -340,6 +340,8 @@ Swap `plantuml:local` for `ghcr.io/mk-imagine/plantuml:latest` once the workflow
 **Helpers:**
 - `pw-exec` — what the shim runs through `docker exec`; records each call for the watchdog and refuses `close-all`/`kill-all`, which would close other agents' browsers in the same container
 - `pw-exec fill-secret <target>` (`pw-fill-secret`) — fills the text on stdin into a field, so a password never appears on a command line (`ps`, `docker top`), and redacts it from the CLI's output; used by a host login helper with [`playwright-kpxc`](#playwright-kpxc)
+- `pw-passkey.js` — loaded into every page before the page's own scripts (`PLAYWRIGHT_MCP_INIT_SCRIPT`). Unhandled, a passkey request never settles in this headless Chromium and the page stops taking input; this holds the top page's request instead, rejecting it after the page's timeout, for a host helper to answer with a passkey from KeePassXC. Autofill (conditional) requests and requests from frames go to the browser as before
+- `pw-exec passkey-answer` (`pw-passkey-answer`) — hands the passkey answer on stdin (from `kpxc-client passkey`) to the page's held request, keeping it off command lines and out of the CLI's output; exits 0 only if the page took it
 - `pw-idle-watchdog` — the container's main process; exits after `PW_IDLE_TIMEOUT` seconds (default 7200) with no call, which removes a container started with `--rm`
 - `/opt/playwright-cli/skill/` — the CLI's own agent skill, for the host's sync script to copy out of this exact image
 
@@ -393,7 +395,7 @@ docker exec pw-<session>-<hash>-proxy pw-egress set-ports "5173 3000"   # later,
 
 #### `playwright-kpxc`
 
-> Standalone image (Python 3.13 slim) holding a client for KeePassXC's browser-integration protocol. No parent. Built for a host-side login helper, kept in a separate repository, that fills a password into a `playwright-cli` browser without the agent seeing it: the helper runs this client with no network, connects its stdin and stdout to `keepassxc-proxy` (the relay KeePassXC ships for browser extensions), and hands the login it gets back to `pw-exec fill-secret`.
+> Standalone image (Python 3.13 slim) holding a client for KeePassXC's browser-integration protocol. No parent. Built for a host-side login helper, kept in a separate repository, that fills a password into a `playwright-cli` browser without the agent seeing it: the helper runs this client with no network, connects its stdin and stdout to `keepassxc-proxy` (the relay KeePassXC ships for browser extensions), and hands the login it gets back to `pw-exec fill-secret`, or a passkey answer to `pw-exec passkey-answer`.
 
 **pip:** `pynacl` — NaCl `crypto_box`, which KeePassXC's protocol encrypts every message with
 
@@ -403,8 +405,9 @@ docker exec pw-<session>-<hash>-proxy pw-egress set-ports "5173 3000"   # later,
 - `connect` — asks KeePassXC to approve the client; the user names the connection in KeePassXC, which stores it in the selected database
 - `status` — no dialogs: whether the selected database is unlocked and accepts the stored connection
 - `login URL [--as USERNAME]` — fetches the login for URL (KeePassXC asks the user to allow it), then locks the selected database
+- `passkey ORIGIN REQUEST` — asks KeePassXC to answer a page's passkey request (KeePassXC checks the request's domain against ORIGIN, asks the user to approve, and signs the challenge itself; the private key never leaves it), then locks the selected database
 
-Every frame `kpxc-client` writes to stdout goes on to KeePassXC, except frames with a top-level `relay` key: those carry results for the helper, which must never forward them, and they are the only place a password appears. Status lines on stderr never contain one. KeePassXC checks a connection against the database selected in its window, so a connection made in a database of its own reaches no other database.
+Every frame `kpxc-client` writes to stdout goes on to KeePassXC, except frames with a top-level `relay` key: those carry results for the helper, which must never forward them, and they are the only place a password or passkey answer appears. Status lines on stderr never contain one. KeePassXC checks a connection against the database selected in its window, so a connection made in a database of its own reaches no other database.
 
 **Usage:** the helper runs one client per request, with stdin and stdout connected to `keepassxc-proxy`, under these flags (CI's second smoke step uses the same set):
 

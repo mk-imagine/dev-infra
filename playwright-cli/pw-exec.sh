@@ -5,15 +5,17 @@
 # close every browser in the container: a Claude Code session's subagents share
 # its container, each with its own named browser.
 #
-# `pw-exec fill-secret <target>` is not a CLI command: it runs pw-fill-secret,
-# which fills the text on stdin so that it never appears on a command line. It
-# must come first; the browser is chosen with PLAYWRIGHT_CLI_SESSION, not -s.
+# `pw-exec fill-secret <target>` and `pw-exec passkey-answer` are not CLI
+# commands: they run pw-fill-secret, which fills the text on stdin, and
+# pw-passkey-answer, which hands the passkey answer on stdin to the page, so that
+# neither appears on a command line. They must come first; the browser is chosen
+# with PLAYWRIGHT_CLI_SESSION, not -s.
 set -eu
 
-if [ "${1:-}" = fill-secret ]; then
-  shift
-  exec pw-fill-secret "$@"
-fi
+case ${1:-} in
+  fill-secret) shift; exec pw-fill-secret "$@" ;;
+  passkey-answer) shift; exec pw-passkey-answer "$@" ;;
+esac
 
 # Identify the command with the CLI's own parser (the parseArgs its entry point
 # calls), not a reimplementation: its boolean options take a following "true"

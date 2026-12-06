@@ -259,7 +259,8 @@ removes the session's containers and network; and a sync script that copies the
 CLI's skill out of the image (`/opt/playwright-cli/skill/`) and pins the image
 digests. Claude itself stays on the host. A third image, `playwright-kpxc`,
 serves a host login helper in the same repository, which fetches a login from
-KeePassXC and fills it through `pw-exec fill-secret`.
+KeePassXC and fills it through `pw-exec fill-secret`, or answers a page's passkey
+request through `pw-exec passkey-answer`.
 
 The proxy exists because Chromium's local-network protection blocks a page's own
 requests to the host (fetch, images, iframes) but not top-level navigations the
@@ -281,6 +282,22 @@ What `playwright-cli` promises the shim, all checked by its smoke test:
   to spawning `playwright-cli fill <target> <text>`. It passes `--raw` and
   redacts the text from anything the CLI prints. The smoke test puts a recording
   `playwright-cli` first on `PATH` and scans `/proc` to catch a regression.
+- **Passkey requests never freeze a page.** Unhandled, a passkey request
+  (`navigator.credentials.get` with `publicKey`) never settles in headless
+  Chromium, even past its timeout, and the page stops taking input. The image
+  sets `PLAYWRIGHT_MCP_INIT_SCRIPT` to `pw-passkey.js`, which every page loads
+  first: it holds the top page's request for a host helper
+  (`window.__pwPasskey.pending()`, `.answer()`, `.cancel()`) and rejects it with
+  `NotAllowedError` after the page's timeout (clamped to 10 s–10 min) or on
+  its `AbortSignal`. Autofill (`mediation: "conditional"`) requests, requests
+  from frames, and requests whose rpId is not the page's domain go to Chromium
+  unchanged. `answer()` takes only an answer whose clientDataJSON names the
+  held challenge and origin.
+- **`pw-exec passkey-answer`** runs `pw-passkey-answer`, which hands the answer
+  on stdin to the page the way `fill-secret` fills a password: in-process, off
+  every command line, redacted from output. It exits 0 only if the page took
+  the answer. The smoke test catches a held autofill request, a missing
+  challenge check, a missing timeout floor and an answer on a command line.
 - **`pw-idle-watchdog`** is the main process and exits after `PW_IDLE_TIMEOUT`
   seconds (default 7200) without a call. With `--rm`, that removes the
   container when the SessionEnd hook never ran (crash, `kill -9`).
@@ -328,12 +345,17 @@ protocol:
   whatever one socket read returned, so a frame can hold several messages (the
   `database-locked` notice and the reply to `lock-database` often arrive
   together) or part of one. The smoke test sends coalesced and split frames.
+- **`passkey` sends KeePassXC only a page's https origin and the publicKey
+  fields KeePassXC reads**, refusing anything else before contacting it.
+  KeePassXC checks the rpId against the origin and signs the challenge itself;
+  the answer reaches the helper only in a `relay` frame, and the database is
+  locked afterwards, as for `login`.
 - **It refuses a reply whose nonce is not the request's plus one** before
   using anything in it.
 - **It waits for the user to unlock.** KeePassXC answers a locked database at
   once (error 1), after bringing up its unlock window, and announces the unlock
-  later with an unrequested `database-unlocked` notice; `connect` and `login`
-  wait for that notice and ask again. The helper's timeout bounds the wait.
+  later with an unrequested `database-unlocked` notice; `connect`, `login` and
+  `passkey` wait for that notice and ask again. The helper's timeout bounds the wait.
 - **It works under the helper's flags**: no network, read-only root, tmpfs
   `/tmp`, no capabilities, 128m memory, 64 pids. The stored connection is
   mounted read-only at `/run/kpxc/connection.json`, a directory the image makes
