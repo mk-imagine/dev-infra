@@ -54,7 +54,8 @@ HINTS = {
     "1": "the selected database is locked or closed: unlock it in KeePassXC",
     "6": "the request was denied in KeePassXC",
     "8": "KeePassXC did not accept the connection: select the database it was made in, or run connect again",
-    "15": "KeePassXC has no login for this site",
+    # KeePassXC answers 15 both when no entry matches and when its dialog was denied.
+    "15": "KeePassXC has no login for this site, or access to it was denied in KeePassXC's dialog",
 }
 
 
@@ -174,7 +175,11 @@ def pick(entries, username):
                       else HINTS["15"])
     if len(matches) > 1:
         names = ", ".join(repr(n) for n in sorted({e.get("login") or "" for e in matches}))
-        raise Failure(f"KeePassXC has {len(matches)} logins for this site ({names}): choose one with --as USERNAME")
+        # An entry also matches through its additional URLs and its passkey's relying party (a whole
+        # domain, often): KeePassXC's "Return only best-matching credentials" then keeps the closest.
+        raise Failure(f"KeePassXC has {len(matches)} logins for this site ({names}): choose one with --as USERNAME, "
+                      "or turn on \"Return only best-matching credentials\" in KeePassXC's browser integration "
+                      "settings so that it sends only the entry whose URL is closest")
     if not matches[0].get("password"):
         raise Failure("the login KeePassXC holds for this site has no password")
     return matches[0]
