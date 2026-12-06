@@ -1,0 +1,212 @@
+#!/bin/sh
+# Smoke test for playwright-kpxc. CI runs it inside the freshly built image
+# twice, before anything is published: once plainly, and once under the flags
+# the host helper starts every client with (no network, read-only root, tmpfs
+# /tmp, no capabilities). Locally:
+#
+#   docker run --rm --entrypoint /bin/sh \
+#     -v "$PWD/playwright-kpxc/smoke-test.sh:/smoke-test.sh:ro" <image> /smoke-test.sh
+#
+# It runs kpxc-client against a stand-in for KeePassXC that speaks the same
+# encrypted protocol (key exchange, then crypto_box messages whose reply nonce is
+# the request nonce plus one), so it needs neither KeePassXC nor a network.
+set -eu
+
+fail() { echo "FAIL: $*" >&2; exit 1; }
+
+[ "$(id -u)" = 1000 ] || fail "running as UID $(id -u), expected 1000 (devuser)"
+command -v kpxc-client >/dev/null 2>&1 || fail "kpxc-client is not on PATH"
+[ -d /run/kpxc ] || fail "/run/kpxc, where the helper mounts the stored connection, does not exist"
+
+# Under the helper's flags, /tmp is the only writable place.
+work=$(mktemp -d /tmp/kpxc-smoke.XXXXXX)
+
+python3 - "$work" <<'EOF'
+import base64, json, os, struct, subprocess, sys
+from nacl.public import Box, PrivateKey, PublicKey
+
+work = sys.argv[1]
+CONN = os.path.join(work, "connection.json")
+SECRET = "s3cret-" + os.urandom(8).hex()
+
+
+def fail(msg):
+    sys.exit("FAIL: " + msg)
+
+
+def b64(b):
+    return base64.b64encode(b).decode()
+
+
+def ub64(s):
+    return base64.b64decode(s)
+
+
+def inc(n):
+    n = bytearray(n)
+    for i in range(len(n)):
+        n[i] = (n[i] + 1) & 0xFF
+        if n[i]:
+            break
+    return bytes(n)
+
+
+class FakeKeePassXC:
+    def __init__(self, locked=False, accept=True, entries=(), bad_nonce=False):
+        self.sk = PrivateKey.generate()
+        self.box = None
+        self.locked, self.accept, self.entries, self.bad_nonce = locked, accept, list(entries), bad_nonce
+        self.actions, self.urls, self.id_key = [], [], None
+
+    def handle(self, req):
+        action = req["action"]
+        self.actions.append(action)
+        if action == "change-public-keys":
+            self.box = Box(self.sk, PublicKey(ub64(req["publicKey"])))
+            return [{"action": action, "version": "2.8.0", "publicKey": b64(bytes(self.sk.public_key)),
+                     "nonce": b64(inc(ub64(req["nonce"]))), "success": "true"}]
+        msg = json.loads(self.box.decrypt(ub64(req["message"]), ub64(req["nonce"])))
+        if msg.get("action") != action:
+            fail(f"the encrypted action {msg.get('action')!r} does not match the frame's {action!r}")
+        nonce = ub64(req["nonce"]) if self.bad_nonce else inc(ub64(req["nonce"]))
+
+        def ok(body):
+            body = dict(body, success="true", nonce=b64(nonce), version="2.8.0")
+            return [{"action": action, "nonce": b64(nonce),
+                     "message": b64(self.box.encrypt(json.dumps(body).encode(), nonce).ciphertext)}]
+
+        def err(code, text):
+            return [{"action": action, "errorCode": str(code), "error": text}]
+
+        if action == "get-databasehash":
+            return err(1, "Database not opened") if self.locked else ok({"hash": "0" * 64})
+        if action == "associate":
+            self.id_key = msg["idKey"]
+            return ok({"id": "smoke", "hash": "0" * 64})
+        if action == "test-associate":
+            if self.locked:
+                return err(1, "Database not opened")
+            if not self.accept or msg.get("id") != "smoke":
+                return err(8, "KeePassXC association failed, try again")
+            return ok({"id": "smoke", "hash": "0" * 64})
+        if action == "get-logins":
+            self.urls.append(msg.get("url"))
+            if msg.get("keys") != [{"id": "smoke", "key": json.load(open(CONN))["idKey"]}]:
+                fail(f"get-logins sent the wrong keys: {msg.get('keys')}")
+            if not self.entries:
+                return err(15, "No logins found")
+            return ok({"count": str(len(self.entries)), "entries": self.entries})
+        if action == "lock-database":
+            self.locked = True
+            # KeePassXC announces the lock to every client before it replies.
+            return [{"action": "database-locked"}] + ok({})
+        return err(12, "Incorrect action")
+
+
+def run(kp, *args):
+    """Run kpxc-client with the fake on the other end of its stdin and stdout.
+    Returns (exit code, frames meant for the helper, stderr)."""
+    with open(os.path.join(work, "stderr"), "w+") as errf:
+        p = subprocess.Popen(["kpxc-client", *args], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=errf)
+        relay = []
+        while True:
+            hdr = p.stdout.read(4)
+            if not hdr:
+                break
+            if len(hdr) < 4:
+                fail("kpxc-client wrote a partial frame header to stdout")
+            body = p.stdout.read(struct.unpack("=I", hdr)[0])
+            frame = json.loads(body)  # stdout must carry frames and nothing else
+            if "relay" in frame:
+                relay.append(frame)
+                continue
+            for reply in kp.handle(frame):
+                data = json.dumps(reply).encode()
+                p.stdin.write(struct.pack("=I", len(data)) + data)
+                p.stdin.flush()
+        p.stdin.close()
+        rc = p.wait(timeout=30)
+        errf.seek(0)
+        return rc, relay, errf.read()
+
+
+def no_secret(where, text):
+    if SECRET in text:
+        fail(f"the password appeared in {where}")
+
+
+# connect: the helper gets the connection's name and key in a relay frame; stderr gets neither key.
+kp = FakeKeePassXC()
+rc, relay, err = run(kp, "connect")
+if rc != 0 or len(relay) != 1 or relay[0].get("relay") != "connected" or relay[0].get("id") != "smoke":
+    fail(f"connect: exit {rc}, relay {relay}, stderr {err!r}")
+if relay[0]["idKey"] != kp.id_key or kp.id_key in err:
+    fail("connect: the relay frame does not carry the key KeePassXC stored, or stderr shows it")
+with open(CONN, "w") as f:
+    json.dump({"id": relay[0]["id"], "idKey": relay[0]["idKey"]}, f)
+
+# status: no dialogs, so nothing that would show one.
+kp = FakeKeePassXC()
+rc, relay, err = run(kp, "status", "--connection", CONN)
+if rc != 0 or relay or "accepted" not in err:
+    fail(f"status: exit {rc}, relay {relay}, stderr {err!r}")
+if {"associate", "get-logins", "lock-database"} & set(kp.actions):
+    fail(f"status sent a request that shows a dialog or locks: {kp.actions}")
+rc, _, err = run(FakeKeePassXC(accept=False), "status", "--connection", CONN)
+if rc == 0:
+    fail("status passed although KeePassXC refused the connection")
+
+# login: the password reaches the helper only, and the database is locked afterwards.
+alice = {"name": "Example", "login": "alice", "password": SECRET, "uuid": "1"}
+kp = FakeKeePassXC(entries=[alice])
+rc, relay, err = run(kp, "login", "https://example.test/sign-in", "--connection", CONN)
+no_secret("login's stderr", err)
+if rc != 0 or relay != [{"relay": "login", "name": "Example", "login": "alice", "password": SECRET}]:
+    fail(f"login: exit {rc}, relay {[{k: v for k, v in r.items() if k != 'password'} for r in relay]}, stderr {err!r}")
+if kp.urls != ["https://example.test/sign-in"]:
+    fail(f"login asked for the wrong URL: {kp.urls}")
+if kp.actions[-2:] != ["get-logins", "lock-database"] or not kp.locked:
+    fail(f"login did not lock the database right after fetching: {kp.actions}")
+
+# Several logins: refuse without --as, naming the usernames; pick with --as.
+bob = {"name": "Example", "login": "bob", "password": SECRET + "-bob", "uuid": "2"}
+kp = FakeKeePassXC(entries=[alice, bob])
+rc, relay, err = run(kp, "login", "https://example.test/", "--connection", CONN)
+no_secret("an ambiguous login's output", err + json.dumps(relay))
+if rc == 0 or len(relay) != 1 or relay[0].get("relay") != "error" or "'bob'" not in relay[0]["reason"] \
+        or "--as" not in relay[0]["reason"] or not kp.locked:
+    fail(f"two logins without --as: exit {rc}, relay {relay}, locked {kp.locked}")
+rc, relay, err = run(FakeKeePassXC(entries=[alice, bob]), "login", "https://example.test/", "--as", "bob",
+                     "--connection", CONN)
+if rc != 0 or relay[0].get("password") != SECRET + "-bob":
+    fail(f"--as bob: exit {rc}, stderr {err!r}")
+
+# Refused connection or locked database: no fetch, and never a lock of a database it was not made in.
+for case, kp in (("refused", FakeKeePassXC(accept=False, entries=[alice])),
+                 ("locked", FakeKeePassXC(locked=True, entries=[alice]))):
+    rc, relay, err = run(kp, "login", "https://example.test/", "--connection", CONN)
+    if rc == 0 or [r.get("relay") for r in relay] != ["error"]:
+        fail(f"{case}: exit {rc}, relay {relay}")
+    if {"get-logins", "lock-database"} & set(kp.actions):
+        fail(f"{case}: sent {kp.actions}")
+
+# No login for the site.
+rc, relay, err = run(FakeKeePassXC(), "login", "https://example.test/", "--connection", CONN)
+if rc == 0 or relay[0].get("relay") != "error" or "no login" not in relay[0]["reason"]:
+    fail(f"no entries: exit {rc}, relay {relay}")
+
+# A reply whose nonce is not the request's plus one is refused before any login is used.
+kp = FakeKeePassXC(entries=[alice], bad_nonce=True)
+rc, relay, err = run(kp, "login", "https://example.test/", "--connection", CONN)
+no_secret("a refused reply's output", err + json.dumps(relay))
+if rc == 0 or any(r.get("relay") == "login" for r in relay):
+    fail(f"a reply with the wrong nonce was accepted: exit {rc}")
+
+# No stored connection.
+rc, relay, err = run(FakeKeePassXC(entries=[alice]), "login", "https://example.test/",
+                     "--connection", os.path.join(work, "missing.json"))
+if rc == 0 or "connect" not in relay[0].get("reason", ""):
+    fail(f"missing connection: exit {rc}, relay {relay}")
+EOF
+
+echo "ok: playwright-kpxc"

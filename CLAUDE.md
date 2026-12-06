@@ -18,6 +18,7 @@ plantuml               ← standalone PlantUML CLI (JRE + Graphviz + pinned plan
 
 playwright-cli         ← standalone Playwright CLI + headless Chromium (one container per Claude Code session)
 playwright-egress      ← standalone Squid egress proxy for playwright-cli (refuses the host and local networks)
+playwright-kpxc        ← standalone KeePassXC browser-protocol client for a host login helper (no network)
 
 py-torch-cuda          ← standalone GPU/PyTorch image (CUDA wheels, amd64-only)
 
@@ -181,7 +182,7 @@ pull request that misses it.
 
 ## CI/CD
 
-Workflows live in `.github/workflows/`, one per image. All are structurally identical except `build-py-torch-cuda.yml` (see the table above) and `build-playwright-cli.yml` and `build-playwright-egress.yml`, which each add one step, the egress one also rebuilding weekly from scratch (see *Playwright CLI image*). Each triggers on a `push` to `main` or a `pull_request` that touches its image directory or its own workflow file, plus `workflow_dispatch`, and runs:
+Workflows live in `.github/workflows/`, one per image. All are structurally identical except `build-py-torch-cuda.yml` (see the table above) and `build-playwright-cli.yml`, `build-playwright-egress.yml` and `build-playwright-kpxc.yml`, which each add one step, the egress one also rebuilding weekly from scratch (see *Playwright CLI image*). Each triggers on a `push` to `main` or a `pull_request` that touches its image directory or its own workflow file, plus `workflow_dispatch`, and runs:
 
 - **`build`** — a matrix with one job per architecture, each on a runner *of* that architecture (`ubuntu-latest` for amd64, `ubuntu-24.04-arm` for arm64). There is no QEMU anywhere in this repo. Each leg builds into the runner's Docker and runs `<image>/smoke-test.sh` inside it; only if that passes does it push the image **untagged, by digest** and upload the digest as an artifact. The push rebuilds from the builder's cache, so the pushed layers are the tested ones.
 - **`merge`** — binds both digests into one manifest list, applies `latest` and the short SHA, then fails the run unless `linux/amd64` and `linux/arm64` are both present in the published manifest.
@@ -255,8 +256,10 @@ Docker network with no route out, a `playwright-cli` container on it, and a
 `playwright-egress` proxy on it and on a shared egress network, then forwards
 each command with `docker exec <container> pw-exec …`; a SessionEnd hook that
 removes the session's containers and network; and a sync script that copies the
-CLI's skill out of the image (`/opt/playwright-cli/skill/`) and pins both image
-digests. Claude itself stays on the host.
+CLI's skill out of the image (`/opt/playwright-cli/skill/`) and pins the image
+digests. Claude itself stays on the host. A third image, `playwright-kpxc`,
+serves a host login helper in the same repository, which fetches a login from
+KeePassXC and fills it through `pw-exec fill-secret`.
 
 The proxy exists because Chromium's local-network protection blocks a page's own
 requests to the host (fetch, images, iframes) but not top-level navigations the
@@ -271,6 +274,13 @@ What `playwright-cli` promises the shim, all checked by its smoke test:
   container. It finds the command with the CLI's own `parseArgs`; do not
   replace that with a shell scan of the arguments, which reads the `true` in
   `--json true close-all` as the command and lets `close-all` through.
+- **`pw-exec fill-secret <target>`** runs `pw-fill-secret`, which fills the
+  text on stdin and never puts it on a command line: it runs the CLI's entry
+  point in-process with `process.argv` set in memory, so `/proc/<pid>/cmdline`
+  (what `ps` and `docker top` read) holds only the target. Do not "simplify" it
+  to spawning `playwright-cli fill <target> <text>`. It passes `--raw` and
+  redacts the text from anything the CLI prints. The smoke test puts a recording
+  `playwright-cli` first on `PATH` and scans `/proc` to catch a regression.
 - **`pw-idle-watchdog`** is the main process and exits after `PW_IDLE_TIMEOUT`
   seconds (default 7200) without a call. With `--rm`, that removes the
   container when the SessionEnd hook never ran (crash, `kill -9`).
@@ -303,10 +313,29 @@ What `playwright-egress` promises the shim, all checked by its smoke test:
   capabilities (Squid's ICMP `pinger` is off for that reason), 256m memory,
   256 pids, running as `devuser`.
 
-**`build-playwright-cli.yml` and `build-playwright-egress.yml` both deviate
-from the shared workflow:** a second smoke step runs the same `smoke-test.sh`
-under the shim's flags. Keep those flag lists identical to the shim's; a change
-on one side alone means CI tests a container nobody runs.
+What `playwright-kpxc` promises the host's login helper, all checked by its
+smoke test against a stand-in for KeePassXC that speaks the same encrypted
+protocol:
+
+- **A password reaches the helper only in a `relay` frame.** Every stdout
+  frame without a top-level `relay` key goes on to KeePassXC; stderr status
+  never carries a password or the connection key.
+- **It locks the database right after fetching**, and only after the selected
+  database accepted the connection, so it never locks a database the
+  connection was not made in.
+- **It refuses a reply whose nonce is not the request's plus one** before
+  using anything in it.
+- **It works under the helper's flags**: no network, read-only root, tmpfs
+  `/tmp`, no capabilities, 128m memory, 64 pids. The stored connection is
+  mounted read-only at `/run/kpxc/connection.json`, a directory the image makes
+  because the root is read-only.
+
+**`build-playwright-cli.yml`, `build-playwright-egress.yml` and
+`build-playwright-kpxc.yml` deviate from the shared workflow:** a second smoke
+step runs the same `smoke-test.sh` under the flags the host side starts the
+container with (the shim's, or for `playwright-kpxc` the login helper's). Keep
+those flag lists identical to the host's; a change on one side alone means CI
+tests a container nobody runs.
 
 **`build-playwright-egress.yml` also rebuilds every Monday, from scratch.** The
 proxy is the browser's only way out, and Debian publishes Squid and base-package
