@@ -7,15 +7,19 @@ FROM python:3.13-slim
 
 ENV PYTHONDONTWRITEBYTECODE=1
 
-# 1. Create devuser with UID 1000
+# 1. Debian security fixes published since the base image was built. The
+#    workflow's weekly run rebuilds without the layer cache, so this runs again.
+RUN apt-get update && apt-get upgrade -y && rm -rf /var/lib/apt/lists/*
+
+# 2. Create devuser with UID 1000
 RUN useradd -m -u 1000 devuser
 
-# 2. Install Python packages
+# 3. Install Python packages
 COPY requirements.txt /tmp/
 RUN pip install --no-cache-dir --root-user-action=ignore -r /tmp/requirements.txt \
     && rm /tmp/requirements.txt
 
-# 3. The client, and the directory the helper mounts the stored connection into
+# 4. The client, and the directory the helper mounts the stored connection into
 #    (made here because the helper runs the container with a read-only root)
 COPY kpxc-client.py /usr/local/bin/kpxc-client
 RUN chmod 755 /usr/local/bin/kpxc-client && mkdir -p /run/kpxc

@@ -397,6 +397,8 @@ docker exec pw-<session>-<hash>-proxy pw-egress set-ports "5173 3000"   # later,
 
 **pip:** `pynacl` — NaCl `crypto_box`, which KeePassXC's protocol encrypts every message with
 
+**apt:** `apt-get upgrade` of the base image's packages. Rebuilt from scratch every Monday, so Python-image and Debian security fixes arrive without a commit
+
 **Helper:** `kpxc-client`
 - `connect` — asks KeePassXC to approve the client; the user names the connection in KeePassXC, which stores it in the selected database
 - `status` — no dialogs: whether the selected database is unlocked and accepts the stored connection
@@ -474,10 +476,10 @@ All workflows also support `workflow_dispatch` for manual rebuilds
 image, and once under the hardening flags the host shim (or, for
 `playwright-kpxc`, the host login helper) starts their containers with.
 
-`build-playwright-egress.yml` also runs every Monday. Its scheduled and manual
-runs build without the layer cache, so the image picks up that week's Debian
-security fixes. The host shim keeps running the digest it has pinned until its
-sync script pins the new one.
+`build-playwright-egress.yml` and `build-playwright-kpxc.yml` also run every
+Monday. Their scheduled and manual runs build without the layer cache, so the
+images pick up that week's security fixes. The host keeps running the digests it
+has pinned until its sync script pins the new ones.
 
 Three more workflows check the repository instead of building an image.
 **Checks** (`checks.yml`) runs on every pull request: `actionlint`, `shellcheck`,

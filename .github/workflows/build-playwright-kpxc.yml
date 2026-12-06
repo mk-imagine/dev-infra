@@ -14,7 +14,13 @@ on:
     paths:
       - "playwright-kpxc/**"
       - ".github/workflows/build-playwright-kpxc.yml"
+  # A scheduled or manual run rebuilds from scratch, so Python and Debian
+  # security fixes reach the image with no commit here. This image handles
+  # passwords; a cached rebuild would republish last week's layers. GitHub
+  # emails a scheduled run's failure to whoever last edited the cron line.
   workflow_dispatch:
+  schedule:
+    - cron: "23 7 * * 1"
 
 # A newer push to the same pull request replaces a run still in progress. Runs
 # on main queue instead of cancelling: a cancelled run could stop after a leg
@@ -79,6 +85,10 @@ jobs:
           labels: ${{ steps.meta.outputs.labels }}
           load: true
           tags: smoke-test:local
+          # Scheduled and manual runs ignore every cached layer, so the base
+          # image is pulled again and the apt layer picks up this week's
+          # security fixes.
+          no-cache: ${{ github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' }}
           # Scoped per image and platform, so neither the two legs nor two
           # images evict each other's layers.
           cache-from: type=gha,scope=playwright-kpxc-${{ matrix.platform }}
@@ -126,7 +136,10 @@ jobs:
           platforms: ${{ matrix.platform }}
           labels: ${{ steps.meta.outputs.labels }}
           outputs: type=image,name=${{ env.IMAGE }},push-by-digest=true,name-canonical=true,push=true
-          cache-from: type=gha,scope=playwright-kpxc-${{ matrix.platform }}
+          # On a fresh rebuild, the GHA cache still holds last week's layers
+          # under the same keys, so read only the builder's own: the layers the
+          # smoke tests just ran.
+          cache-from: ${{ github.event_name != 'schedule' && github.event_name != 'workflow_dispatch' && format('type=gha,scope=playwright-kpxc-{0}', matrix.platform) || '' }}
 
       # The artifact is the digest itself, carried as an empty file named after
       # it -- the merge job only needs the identifiers, not the images.

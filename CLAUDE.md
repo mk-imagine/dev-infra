@@ -182,7 +182,7 @@ pull request that misses it.
 
 ## CI/CD
 
-Workflows live in `.github/workflows/`, one per image. All are structurally identical except `build-py-torch-cuda.yml` (see the table above) and `build-playwright-cli.yml`, `build-playwright-egress.yml` and `build-playwright-kpxc.yml`, which each add one step, the egress one also rebuilding weekly from scratch (see *Playwright CLI image*). Each triggers on a `push` to `main` or a `pull_request` that touches its image directory or its own workflow file, plus `workflow_dispatch`, and runs:
+Workflows live in `.github/workflows/`, one per image. All are structurally identical except `build-py-torch-cuda.yml` (see the table above) and `build-playwright-cli.yml`, `build-playwright-egress.yml` and `build-playwright-kpxc.yml`, which each add one step, the egress and kpxc ones also rebuilding weekly from scratch (see *Playwright CLI image*). Each triggers on a `push` to `main` or a `pull_request` that touches its image directory or its own workflow file, plus `workflow_dispatch`, and runs:
 
 - **`build`** — a matrix with one job per architecture, each on a runner *of* that architecture (`ubuntu-latest` for amd64, `ubuntu-24.04-arm` for arm64). There is no QEMU anywhere in this repo. Each leg builds into the runner's Docker and runs `<image>/smoke-test.sh` inside it; only if that passes does it push the image **untagged, by digest** and upload the digest as an artifact. The push rebuilds from the builder's cache, so the pushed layers are the tested ones.
 - **`merge`** — binds both digests into one manifest list, applies `latest` and the short SHA, then fails the run unless `linux/amd64` and `linux/arm64` are both present in the published manifest.
@@ -218,7 +218,7 @@ When copying a workflow for a new image, these are what must change:
 
 **The cache scope is the one that fails silently.** Leave another image's name in `scope=` and the two images share one cache and evict each other's layers on every build — no error, just builds that never get faster. The Checks workflow rejects it.
 
-Manual rebuild: `gh workflow run build-<name>.yml`, or the GitHub Actions UI "Run workflow" button. For `playwright-egress` a manual run skips the layer cache, like its weekly run.
+Manual rebuild: `gh workflow run build-<name>.yml`, or the GitHub Actions UI "Run workflow" button. For `playwright-egress` and `playwright-kpxc` a manual run skips the layer cache, like their weekly runs.
 
 ### Checks
 
@@ -341,14 +341,15 @@ container with (the shim's, or for `playwright-kpxc` the login helper's). Keep
 those flag lists identical to the host's; a change on one side alone means CI
 tests a container nobody runs.
 
-**`build-playwright-egress.yml` also rebuilds every Monday, from scratch.** The
-proxy is the browser's only way out, and Debian publishes Squid and base-package
-security fixes with no commit here. Its Dockerfile runs `apt-get upgrade` (the
-`debian:12-slim` tag is rebuilt only every few weeks), and scheduled and manual
-runs build with `no-cache`, then push without reading the GHA cache: that cache
-holds last week's layers under the same keys, and the builder's own cache holds
-the layers the smoke tests just ran. A pushed rebuild moves `latest` and the
-commit's short-SHA tag. The shim runs the digest in its lock, so a rebuild
+**`build-playwright-egress.yml` and `build-playwright-kpxc.yml` also rebuild
+every Monday, from scratch.** The proxy is the browser's only way out and the
+client handles passwords, and Debian and the Python image publish security
+fixes with no commit here. Both Dockerfiles run `apt-get upgrade` (base tags are
+rebuilt only every few weeks), and scheduled and manual runs build with
+`no-cache`, then push without reading the GHA cache: that cache holds last
+week's layers under the same keys, and the builder's own cache holds the layers
+the smoke tests just ran. A pushed rebuild moves `latest` and the commit's
+short-SHA tag. `pynacl` stays at its pinned version; a rebuild does not bump it. The host runs the digests in its lock, so a rebuild
 reaches the host only when the sync script repins it; the shim warns once a
 pinned image is 30 days old.
 `playwright-egress/smoke-test.sh` re-runs itself under bash, which it needs for
