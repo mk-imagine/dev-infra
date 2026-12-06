@@ -25,12 +25,17 @@ RUN playwright-cli install-browser chromium --no-shell --with-deps \
 #    1000, so it is renamed rather than joined by a second user.
 RUN usermod -l devuser -d /home/devuser -m node && groupmod -n devuser node
 
-# 4. The helpers the host shim calls, and a fixed path to the CLI's own skill
+# 4. The helpers the host shim calls, the passkey script every page loads (see
+#    PLAYWRIGHT_MCP_INIT_SCRIPT below), and a fixed path to the CLI's own skill
 #    for the host's sync script to copy out of this exact image.
 COPY pw-exec.sh /usr/local/bin/pw-exec
 COPY pw-fill-secret.js /usr/local/bin/pw-fill-secret
+COPY pw-passkey-answer.js /usr/local/bin/pw-passkey-answer
 COPY pw-idle-watchdog.sh /usr/local/bin/pw-idle-watchdog
-RUN chmod 755 /usr/local/bin/pw-exec /usr/local/bin/pw-fill-secret /usr/local/bin/pw-idle-watchdog \
+COPY pw-passkey.js /opt/playwright-cli/pw-passkey.js
+RUN chmod 755 /usr/local/bin/pw-exec /usr/local/bin/pw-fill-secret /usr/local/bin/pw-passkey-answer \
+        /usr/local/bin/pw-idle-watchdog \
+    && chmod 644 /opt/playwright-cli/pw-passkey.js \
     && mkdir -p /opt/playwright-cli \
     && ln -s /usr/local/lib/node_modules/@playwright/cli/skills/playwright-cli /opt/playwright-cli/skill
 
@@ -41,9 +46,14 @@ RUN chmod 755 /usr/local/bin/pw-exec /usr/local/bin/pw-fill-secret /usr/local/bi
 #   PLAYWRIGHT_MCP_FILE_PATHS  print absolute paths, which the host can open
 #                              because the shim mounts the output directory at
 #                              the same path inside and out
+#   PLAYWRIGHT_MCP_INIT_SCRIPT runs pw-passkey.js in every page before the
+#                              page's own scripts: it holds passkey requests,
+#                              which would otherwise freeze the page, for a host
+#                              helper to answer through pw-passkey-answer
 ENV NO_UPDATE_NOTIFIER=1 \
     PLAYWRIGHT_MCP_BROWSER=chromium \
-    PLAYWRIGHT_MCP_FILE_PATHS=absolute
+    PLAYWRIGHT_MCP_FILE_PATHS=absolute \
+    PLAYWRIGHT_MCP_INIT_SCRIPT=/opt/playwright-cli/pw-passkey.js
 
 USER devuser
 WORKDIR /home/devuser

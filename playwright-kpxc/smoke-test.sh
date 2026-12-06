@@ -55,15 +55,17 @@ class FakeKeePassXC:
     # locked: the database starts locked. unlocks: the user unlocks it after the first request with
     # triggerUnlock, which KeePassXC answers at once and follows later with a database-unlocked notice;
     # without it, KeePassXC closes the connection once it has answered (None tells run() to close).
+    # passkey: what passkeys-get answers, a credential or {"errorCode": N}, as KeePassXC puts it in "response".
     # framing: how keepassxc-proxy cuts KeePassXC's stream into frames. It frames whatever one read of
     # KeePassXC's socket returned, so "coalesced" puts all the messages answering one request in one frame,
     # and "split" cuts each message in two (inside a multi-byte character, if it has one).
-    def __init__(self, locked=False, accept=True, entries=(), bad_nonce=False, unlocks=False, framing="whole"):
+    def __init__(self, locked=False, accept=True, entries=(), bad_nonce=False, unlocks=False, passkey=None,
+                 framing="whole"):
         self.sk = PrivateKey.generate()
         self.box = None
         self.locked, self.accept, self.entries, self.bad_nonce = locked, accept, list(entries), bad_nonce
-        self.unlocks, self.framing = unlocks, framing
-        self.actions, self.urls, self.id_key = [], [], None
+        self.unlocks, self.passkey, self.framing = unlocks, passkey, framing
+        self.actions, self.urls, self.passkey_asks, self.id_key = [], [], [], None
 
     def handle(self, req):
         action = req["action"]
@@ -108,6 +110,11 @@ class FakeKeePassXC:
             if not self.entries:
                 return err(15, "No logins found")
             return ok({"count": str(len(self.entries)), "entries": self.entries})
+        if action == "passkeys-get":
+            self.passkey_asks.append(msg)
+            if msg.get("keys") != [{"id": "smoke", "key": json.load(open(CONN))["idKey"]}]:
+                fail(f"passkeys-get sent the wrong keys: {msg.get('keys')}")
+            return ok({"response": self.passkey if self.passkey is not None else {"errorCode": 15}})
         if action == "lock-database":
             self.locked = True
             # KeePassXC announces the lock to every client before it replies.
@@ -234,6 +241,42 @@ no_secret("a refused reply's output", err + json.dumps(relay))
 if rc == 0 or any(r.get("relay") == "login" for r in relay):
     fail(f"a reply with the wrong nonce was accepted: exit {rc}")
 
+# passkey: KeePassXC's answer reaches the helper only, and the database is locked afterwards. The
+# request reaches KeePassXC with the page's origin and only the fields KeePassXC reads.
+SIG = "sig-" + os.urandom(8).hex()
+credential = {"authenticatorAttachment": "platform", "id": "CQgH", "type": "public-key",
+              "response": {"authenticatorData": "YXV0aA", "clientDataJSON": "Y2xpZW50", "clientExtensionResults": {},
+                           "signature": SIG, "userHandle": "dXNlcg"}}
+request = {"challenge": "AQID-vv8", "rpId": "example.test", "timeout": 55000, "userVerification": "preferred",
+           "allowCredentials": [{"id": "CQgH", "type": "public-key", "transports": ["hybrid", "internal"]}]}
+kp = FakeKeePassXC(passkey=credential)
+rc, relay, err = run(kp, "passkey", "https://example.test", json.dumps(dict(request, hints=["x"])), "--connection", CONN)
+if SIG in err:
+    fail("the passkey answer appeared in passkey's stderr")
+if rc != 0 or relay != [{"relay": "passkey", "credential": credential}]:
+    fail(f"passkey: exit {rc}, relay {[r.get('relay') for r in relay]}, stderr {err!r}")
+if len(kp.passkey_asks) != 1 or kp.passkey_asks[0].get("origin") != "https://example.test" \
+        or kp.passkey_asks[0].get("publicKey") != request:
+    fail(f"passkey sent KeePassXC the wrong request: {kp.passkey_asks}")
+if kp.actions[-2:] != ["passkeys-get", "lock-database"] or not kp.locked:
+    fail(f"passkey did not lock the database right after asking: {kp.actions}")
+
+# A denied or unanswerable request: an error for the helper, and the database still locked.
+for code, words in ((22, "denied"), (15, "no passkey"), (28, "other than its own")):
+    kp = FakeKeePassXC(passkey={"errorCode": code})
+    rc, relay, err = run(kp, "passkey", "https://example.test", json.dumps(request), "--connection", CONN)
+    if rc == 0 or [r.get("relay") for r in relay] != ["error"] or words not in relay[0]["reason"] or not kp.locked:
+        fail(f"passkey error {code}: exit {rc}, relay {relay}, locked {kp.locked}")
+
+# What is not a page's https origin, or not a request, never reaches KeePassXC.
+for origin, text in (("http://example.test", json.dumps(request)), ("https://example.test/sign-in", json.dumps(request)),
+                     ("https://user@example.test", json.dumps(request)), ("https://example.test", "not json"),
+                     ("https://example.test", json.dumps({"rpId": "example.test"}))):
+    kp = FakeKeePassXC(passkey=credential)
+    rc, relay, err = run(kp, "passkey", origin, text, "--connection", CONN)
+    if rc == 0 or [r.get("relay") for r in relay] != ["error"] or kp.actions:
+        fail(f"passkey {origin} {text[:20]!r}: exit {rc}, relay {relay}, sent {kp.actions}")
+
 # keepassxc-proxy frames whatever it read from KeePassXC's socket: several messages in one frame (as with
 # the database-locked notice and the reply to lock-database), or part of one. Both reach the client whole.
 for framing in ("coalesced", "split"):
@@ -242,6 +285,10 @@ for framing in ("coalesced", "split"):
     if rc != 0 or relay != [{"relay": "login", "name": "Exämple ✓", "login": "alice", "password": SECRET}] \
             or not kp.locked:
         fail(f"{framing} frames: login exit {rc}, stderr {err!r}")
+    kp = FakeKeePassXC(passkey=credential, framing=framing)
+    rc, relay, err = run(kp, "passkey", "https://example.test", json.dumps(request), "--connection", CONN)
+    if rc != 0 or relay != [{"relay": "passkey", "credential": credential}] or not kp.locked:
+        fail(f"{framing} frames: passkey exit {rc}, stderr {err!r}")
 
 # No stored connection.
 rc, relay, err = run(FakeKeePassXC(entries=[alice]), "login", "https://example.test/",
