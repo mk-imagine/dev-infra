@@ -323,6 +323,11 @@ protocol:
 - **It locks the database right after fetching**, and only after the selected
   database accepted the connection, so it never locks a database the
   connection was not made in.
+- **It reads KeePassXC's replies as one stream.** KeePassXC writes compact
+  JSON messages with nothing between them, and `keepassxc-proxy` frames
+  whatever one socket read returned, so a frame can hold several messages (the
+  `database-locked` notice and the reply to `lock-database` often arrive
+  together) or part of one. The smoke test sends coalesced and split frames.
 - **It refuses a reply whose nonce is not the request's plus one** before
   using anything in it.
 - **It waits for the user to unlock.** KeePassXC answers a locked database at

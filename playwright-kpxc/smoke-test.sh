@@ -55,11 +55,14 @@ class FakeKeePassXC:
     # locked: the database starts locked. unlocks: the user unlocks it after the first request with
     # triggerUnlock, which KeePassXC answers at once and follows later with a database-unlocked notice;
     # without it, KeePassXC closes the connection once it has answered (None tells run() to close).
-    def __init__(self, locked=False, accept=True, entries=(), bad_nonce=False, unlocks=False):
+    # framing: how keepassxc-proxy cuts KeePassXC's stream into frames. It frames whatever one read of
+    # KeePassXC's socket returned, so "coalesced" puts all the messages answering one request in one frame,
+    # and "split" cuts each message in two (inside a multi-byte character, if it has one).
+    def __init__(self, locked=False, accept=True, entries=(), bad_nonce=False, unlocks=False, framing="whole"):
         self.sk = PrivateKey.generate()
         self.box = None
         self.locked, self.accept, self.entries, self.bad_nonce = locked, accept, list(entries), bad_nonce
-        self.unlocks = unlocks
+        self.unlocks, self.framing = unlocks, framing
         self.actions, self.urls, self.id_key = [], [], None
 
     def handle(self, req):
@@ -112,6 +115,16 @@ class FakeKeePassXC:
         return err(12, "Incorrect action")
 
 
+def frames(kp, replies):
+    data = [json.dumps(r, ensure_ascii=False).encode() for r in replies]
+    if kp.framing == "coalesced":
+        return [b"".join(data)] if data else []
+    if kp.framing == "split":
+        cut = lambda d: next((i + 1 for i, c in enumerate(d) if c >= 0x80), len(d) // 2)
+        return [part for d in data for part in (d[:cut(d)], d[cut(d):])]
+    return data
+
+
 def run(kp, *args):
     """Run kpxc-client with the fake on the other end of its stdin and stdout.
     Returns (exit code, frames meant for the helper, stderr)."""
@@ -129,13 +142,12 @@ def run(kp, *args):
             if "relay" in frame:
                 relay.append(frame)
                 continue
-            for reply in kp.handle(frame):
-                if reply is None:
-                    p.stdin.close()
-                    break
-                data = json.dumps(reply).encode()
+            replies = kp.handle(frame)
+            for data in frames(kp, [r for r in replies if r is not None]):
                 p.stdin.write(struct.pack("=I", len(data)) + data)
                 p.stdin.flush()
+            if None in replies:
+                p.stdin.close()
         p.stdin.close()
         rc = p.wait(timeout=30)
         errf.seek(0)
@@ -221,6 +233,15 @@ rc, relay, err = run(kp, "login", "https://example.test/", "--connection", CONN)
 no_secret("a refused reply's output", err + json.dumps(relay))
 if rc == 0 or any(r.get("relay") == "login" for r in relay):
     fail(f"a reply with the wrong nonce was accepted: exit {rc}")
+
+# keepassxc-proxy frames whatever it read from KeePassXC's socket: several messages in one frame (as with
+# the database-locked notice and the reply to lock-database), or part of one. Both reach the client whole.
+for framing in ("coalesced", "split"):
+    kp = FakeKeePassXC(entries=[dict(alice, name="Exämple ✓")], framing=framing)
+    rc, relay, err = run(kp, "login", "https://example.test/", "--connection", CONN)
+    if rc != 0 or relay != [{"relay": "login", "name": "Exämple ✓", "login": "alice", "password": SECRET}] \
+            or not kp.locked:
+        fail(f"{framing} frames: login exit {rc}, stderr {err!r}")
 
 # No stored connection.
 rc, relay, err = run(FakeKeePassXC(entries=[alice]), "login", "https://example.test/",

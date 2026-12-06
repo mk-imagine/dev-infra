@@ -37,6 +37,7 @@ therefore reaches no other database.
 import argparse
 import base64
 import binascii
+import codecs
 import json
 import struct
 import sys
@@ -83,17 +84,43 @@ def send(obj):
     OUT.flush()
 
 
+# KeePassXC writes each message to its socket as compact JSON with nothing in between, and
+# keepassxc-proxy frames whatever one read of that socket returned (NativeMessagingProxy::
+# transferSocketMessage in KeePassXC 2.8.0). So a frame can hold several messages, such as the
+# database-locked notice together with the reply to lock-database, or part of one. The frames are
+# therefore read as one stream, and messages are taken from it whole.
+_decoder = codecs.getincrementaldecoder("utf-8")()
+_stream = ""    # text read from the relay but not yet a whole message
+_messages = []  # whole messages not yet handed out
+
+
 def recv():
-    hdr = IN.read(4)
-    if len(hdr) < 4:
-        raise Failure("KeePassXC closed the connection (is KeePassXC running, with browser integration on?)")
-    (n,) = struct.unpack("=I", hdr)
-    if n > MAX_FRAME:
-        raise Failure(f"refusing a {n}-byte message from KeePassXC")
-    body = IN.read(n)
-    if len(body) < n:
-        raise Failure("KeePassXC closed the connection mid-message")
-    return json.loads(body)
+    global _stream
+    while not _messages:
+        hdr = IN.read(4)
+        if len(hdr) < 4:
+            raise Failure("KeePassXC closed the connection (is KeePassXC running, with browser integration on?)")
+        (n,) = struct.unpack("=I", hdr)
+        if n > MAX_FRAME:
+            raise Failure(f"refusing a {n}-byte message from KeePassXC")
+        body = IN.read(n)
+        if len(body) < n:
+            raise Failure("KeePassXC closed the connection mid-message")
+        try:
+            _stream += _decoder.decode(body)
+        except UnicodeDecodeError:
+            raise Failure("KeePassXC sent text that is not UTF-8") from None
+        while True:
+            _stream = _stream.lstrip()
+            try:
+                msg, end = json.JSONDecoder().raw_decode(_stream)
+            except ValueError:
+                break   # empty, or a message whose rest is still to come
+            _messages.append(msg)
+            _stream = _stream[end:]
+        if len(_stream) > MAX_FRAME:
+            raise Failure("refusing a message from KeePassXC that does not end within 1 MiB")
+    return _messages.pop(0)
 
 
 def increment(nonce):
