@@ -364,7 +364,7 @@ Chromium runs with `--no-sandbox` (Playwright's default), so the container is th
 
 > Standalone image (Debian 12 slim) running Squid as the only way out for one `playwright-cli` browser. No parent. Chromium's local-network protection blocks a page's own requests to services on the host but not navigations the page starts, so without this a visited page could send requests to anything listening on the host.
 
-**apt:** `squid`
+**apt:** `squid`, plus `apt-get upgrade` of the base image's packages. Rebuilt from scratch every Monday, so Debian security fixes arrive without a commit
 
 **Helpers:**
 - `pw-egress` — the main process: writes `/tmp/squid.conf` from `/etc/pw-egress/squid.conf.in`, runs Squid in the foreground as `devuser`, and exits once its browser container stops resolving
@@ -446,6 +446,11 @@ All workflows also support `workflow_dispatch` for manual rebuilds
 `build-playwright-cli.yml` and `build-playwright-egress.yml` run their smoke tests
 twice: once like every other image, and once under the hardening flags the host
 shim starts their containers with.
+
+`build-playwright-egress.yml` also runs every Monday. Its scheduled and manual
+runs build without the layer cache, so the image picks up that week's Debian
+security fixes. The host shim keeps running the digest it has pinned until its
+sync script pins the new one.
 
 Three more workflows check the repository instead of building an image.
 **Checks** (`checks.yml`) runs on every pull request: `actionlint`, `shellcheck`,
