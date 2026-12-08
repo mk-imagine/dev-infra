@@ -55,8 +55,16 @@ ENV NO_UPDATE_NOTIFIER=1 \
     PLAYWRIGHT_MCP_FILE_PATHS=absolute \
     PLAYWRIGHT_MCP_INIT_SCRIPT=/opt/playwright-cli/pw-passkey.js
 
-USER devuser
 WORKDIR /home/devuser
+
+# Start as root: dev-entrypoint steps down to devuser on a normal Docker host
+# and stays root under rootless Docker, where root is the host user who owns
+# the mounted files ("User inside containers" in CLAUDE.md).
+COPY --chmod=755 dev-entrypoint /usr/local/bin/dev-entrypoint
+ENV HOME=/home/devuser
+USER root
+# Node's docker-entrypoint.sh, which the base image ran, still runs after it.
+ENTRYPOINT ["/usr/local/bin/dev-entrypoint", "docker-entrypoint.sh"]
 
 # Exits after PW_IDLE_TIMEOUT seconds (default two hours) with no pw-exec call.
 # The shim runs every container with --rm, so exiting also removes it.

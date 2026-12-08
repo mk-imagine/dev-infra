@@ -12,6 +12,12 @@
 # with PLAYWRIGHT_CLI_SESSION, not -s.
 set -eu
 
+# docker exec starts this as the image's user, root, without the entrypoint:
+# step down the same way the container's main process did.
+if [ "$(id -u)" = 0 ] && [ -z "${PW_EXEC_STEPPED:-}" ]; then
+  PW_EXEC_STEPPED=1 exec /usr/local/bin/dev-entrypoint "$0" "$@"
+fi
+
 case ${1:-} in
   fill-secret) shift; exec pw-fill-secret "$@" ;;
   passkey-answer) shift; exec pw-passkey-answer "$@" ;;
