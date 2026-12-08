@@ -192,13 +192,29 @@ def check_runtime_user(images):
     for image in roots[1:]:
         if pathlib.Path(image, DEV_ENTRYPOINT).read_bytes() != pathlib.Path(roots[0], DEV_ENTRYPOINT).read_bytes():
             problem(f"{image}/{DEV_ENTRYPOINT}", f"differs from {roots[0]}/{DEV_ENTRYPOINT}; every copy must be identical")
-    for image in roots:
+    parents = {}
+    for image in images:
+        found = FROM_OWN.findall(pathlib.Path(image, "Dockerfile").read_text())
+        if found:
+            parents[image] = found[0]
+
+    def root_of(image):
+        seen = set()
+        while image not in roots and image in parents and image not in seen:
+            seen.add(image)
+            image = parents[image]
+        return image if image in roots else None
+
+    for image in images:
+        root = root_of(image)
+        if root is None:
+            continue
         text = pathlib.Path(image, "Dockerfile").read_text()
         users = USER_LINE.findall(text)
         if users and users[-1] != "root":
-            problem(f"{image}/Dockerfile", f"ends as USER {users[-1]}; an image with {DEV_ENTRYPOINT} must end as root, "
+            problem(f"{image}/Dockerfile", f"ends as USER {users[-1]}; images under {root}'s {DEV_ENTRYPOINT} must end as root, "
                                            "which steps down at run time")
-        if not RUNS_DEV_ENTRYPOINT.search(text):
+        if image in roots and not RUNS_DEV_ENTRYPOINT.search(text):
             problem(f"{image}/Dockerfile", f"has {DEV_ENTRYPOINT} but no ENTRYPOINT that runs /usr/local/bin/{DEV_ENTRYPOINT}")
 
 

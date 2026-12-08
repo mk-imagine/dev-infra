@@ -46,4 +46,5 @@ LABEL devcontainer.metadata='[{"mounts":["source=latex-shared,target=/opt/TinyTe
 # Also set PATH in the image itself so `docker run` works without a devcontainer.
 ENV PATH="/opt/TinyTeX/bin/current:${PATH}"
 
-USER devuser
+# Start as root, like py-sci-base: its dev-entrypoint steps down at run time.
+USER root

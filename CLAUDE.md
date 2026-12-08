@@ -166,7 +166,9 @@ from" list. Nothing generates or verifies those tables — they drift silently.
 3. Copy `install.R` verbatim from an existing R child image (it's identical across all R images)
 4. Add `.github/workflows/build-r-stats-<name>.yml` (copy an existing child workflow)
 5. Add `build-r-stats-<name>.yml` to the `trigger-children` matrix in `build-r-stats-base.yml`
-6. Add `r-stats-<name>/smoke-test.sh`, checking what the new image adds
+6. Add `r-stats-<name>/smoke-test.sh`, checking what the new image adds, and copy
+   the dev-entrypoint prelude and user check from an existing child's
+7. End the Dockerfile with `USER root` (see *User inside containers*)
 
 ### Python child image
 
@@ -174,7 +176,9 @@ from" list. Nothing generates or verifies those tables — they drift silently.
 2. `FROM` the appropriate parent image
 3. Add `.github/workflows/build-py-sci-<name>.yml`
 4. Add the workflow filename to the `trigger-children` matrix in the parent's workflow
-5. Add `py-sci-<name>/smoke-test.sh`, checking what the new image adds
+5. Add `py-sci-<name>/smoke-test.sh`, checking what the new image adds, and copy
+   the dev-entrypoint prelude and user check from an existing child's
+6. End the Dockerfile with `USER root` (see *User inside containers*)
 
 Step 4/5 is the one that gets forgotten — a new image builds fine on its own push
 and then never rebuilds when its parent changes. The Checks workflow now fails any
@@ -421,9 +425,9 @@ All images create `devuser` with UID 1000, matching the ownership the sidecar
 sets on `latex-shared`. R package installs run as `devuser` (site-library is
 chowned to it). Python installs run as root (pip into system site-packages).
 
-The standalone images that work on bind-mounted files (`py-sci-base`,
-`latex-base`, `plantuml`, `r-stats-base`, `py-torch-cuda`, `playwright-cli`)
-**start as root** and step down in `/usr/local/bin/dev-entrypoint`:
+Every image that works on bind-mounted files (all but `latex-sidecar`,
+`playwright-egress` and `playwright-kpxc`, which mount nothing of the host's)
+**starts as root** and steps down in `/usr/local/bin/dev-entrypoint`:
 
 - On a normal Docker host (Docker Desktop, the CI runners), container root is
   the host's root, and the command runs as `devuser`, as when these images set
@@ -437,13 +441,13 @@ The standalone images that work on bind-mounted files (`py-sci-base`,
   only when container root is the host's root.
 - `HOME` is `/home/devuser` either way.
 
-What this changes for callers of these images and their children:
+What starting as root changes for callers:
 
 - `--user 0` (or `root`) no longer gives root: the image starts as root either
   way, and the entrypoint steps down. Pass `-e DEV_ENTRYPOINT_STAY=1` for a
   command that needs root.
-- Whatever skips the entrypoint runs as the image's user, which for the six is
-  root: `--entrypoint`, and `docker exec` (add `-u devuser`). `playwright-cli`'s `pw-exec`, which the host shim runs
+- Whatever skips the entrypoint runs as root: `--entrypoint`, and `docker exec`
+  (add `-u devuser`). `playwright-cli`'s `pw-exec`, which the host shim runs
   through `docker exec`, steps down by itself.
 - Stepping down needs `SETUID` and `SETGID`. A container run with
   `--cap-drop=ALL` must add those two back, as the `playwright-cli` shim does;
@@ -451,19 +455,18 @@ What this changes for callers of these images and their children:
 - A devcontainer whose config sets no `remoteUser` would open its terminals as
   root; the checklist above sets `"remoteUser": "devuser"`.
 
-Each of the six keeps a copy of `dev-entrypoint` and ends with `ENV HOME`,
-`USER root` and the `ENTRYPOINT`. Setting `ENTRYPOINT` clears the base image's
-`CMD`, so each restates it. Checks fails a pull request if the copies differ,
-or if an image with a copy ends as another user or has no `ENTRYPOINT` running
-it. Each one's smoke test re-runs itself through `dev-entrypoint`, so its checks
-run as the user a real run gets, and checks that user: `devuser` on a normal
-Docker host such as CI's, root under rootless Docker.
-
-Their children inherit the entrypoint but still end with `USER devuser`. A
-container that starts as anyone but root passes straight through it, so the
-children run as `devuser` everywhere, as before, and under rootless Docker
-can't write bind mounts. `latex-sidecar`, `playwright-egress` and
-`playwright-kpxc` mount nothing of the host's and keep their own users.
+The six standalone images (`py-sci-base`, `latex-base`, `plantuml`,
+`r-stats-base`, `py-torch-cuda`, `playwright-cli`) each keep a copy of
+`dev-entrypoint` and end with `ENV HOME`, `USER root` and the `ENTRYPOINT`.
+Setting `ENTRYPOINT` clears the base image's `CMD`, so each restates it. Their
+children inherit the entrypoint and end with `USER root`, after any steps they
+run as `devuser`; a container that starts as anyone but root passes straight
+through the entrypoint, so a child left ending `USER devuser` would quietly run
+as `devuser` everywhere. Checks fails a pull request if the copies differ, if an
+image with a copy has no `ENTRYPOINT` running it, or if an image under one ends
+as another user. Every smoke test re-runs itself through `dev-entrypoint`, so
+its checks run as the user a real run gets, and checks that user: `devuser` on a
+normal Docker host such as CI's, root under rootless Docker.
 
 ## Repo notes
 
