@@ -51,4 +51,5 @@ RUN pip install --no-cache-dir -r /tmp/requirements.txt
 # ${containerEnv:PATH}, so it composes with this rather than overwriting it.
 ENV PATH="/home/devuser/.local/bin:${PATH}"
 
-USER devuser
+# Start as root, like py-sci-base: its dev-entrypoint steps down at run time.
+USER root

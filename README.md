@@ -26,7 +26,7 @@ All images live under `ghcr.io/mk-imagine/`:
 | [`playwright-egress`](#playwright-egress) | Squid egress proxy for a `playwright-cli` browser — refuses the host and every local network | `playwright-egress/` |
 | [`playwright-kpxc`](#playwright-kpxc) | KeePassXC browser-protocol client — fetches one login for a host helper to fill into a `playwright-cli` browser | `playwright-kpxc/` |
 
-> **Runtime user.** The standalone images that take bind mounts (`py-sci-base`, `latex-base`, `plantuml`, `r-stats-base`, `py-torch-cuda`, `playwright-cli`) start as root and step down to `devuser` (UID 1000) in `dev-entrypoint`, except under rootless Docker, where container root is the unprivileged host user who owns the mounted files, so it stays. `--user 0` no longer gives root, in them or their children (use `-e DEV_ENTRYPOINT_STAY=1`), and `docker exec` into one of the six runs as root unless given `-u devuser`. Details in CLAUDE.md, *User inside containers*.
+> **Runtime user.** Every image except `latex-sidecar`, `playwright-egress` and `playwright-kpxc` starts as root and steps down to `devuser` (UID 1000) in `dev-entrypoint`, except under rootless Docker, where container root is the unprivileged host user who owns the mounted files, so it stays. `--user 0` no longer gives root (use `-e DEV_ENTRYPOINT_STAY=1`), and `docker exec` runs as root unless given `-u devuser`. Details in CLAUDE.md, *User inside containers*.
 
 ### Image dependencies
 
