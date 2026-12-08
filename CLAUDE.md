@@ -419,10 +419,51 @@ descendant's `ENV PATH` rather than overwriting it (see `py-dsml`, which prepend
 
 All images create `devuser` with UID 1000, matching the ownership the sidecar
 sets on `latex-shared`. R package installs run as `devuser` (site-library is
-chowned to it). Python installs run as root (pip into system site-packages),
-then the image switches to `devuser` as the default user — so a `pip install`
-inside a *running* container falls back to the user scheme and lands console
-scripts in `~/.local/bin`.
+chowned to it). Python installs run as root (pip into system site-packages).
+
+The standalone images that work on bind-mounted files (`py-sci-base`,
+`latex-base`, `plantuml`, `r-stats-base`, `py-torch-cuda`, `playwright-cli`)
+**start as root** and step down in `/usr/local/bin/dev-entrypoint`:
+
+- On a normal Docker host (Docker Desktop, the CI runners), container root is
+  the host's root, and the command runs as `devuser`, as when these images set
+  `USER devuser`. A `pip install` inside a *running* container therefore still
+  falls back to the user scheme and lands console scripts in `~/.local/bin`.
+- Under rootless Docker, container root is the unprivileged host user who runs
+  Docker and owns the mounted files, while `devuser` maps to a subordinate ID
+  that owns none of them and can't write them. There the command stays root,
+  which on the host is that user and nothing more. The entrypoint tells the two
+  apart by the first line of `/proc/self/uid_map`, which reads `0 0 4294967295`
+  only when container root is the host's root.
+- `HOME` is `/home/devuser` either way.
+
+What this changes for callers of these images and their children:
+
+- `--user 0` (or `root`) no longer gives root: the image starts as root either
+  way, and the entrypoint steps down. Pass `-e DEV_ENTRYPOINT_STAY=1` for a
+  command that needs root.
+- Whatever skips the entrypoint runs as the image's user, which for the six is
+  root: `--entrypoint`, and `docker exec` (add `-u devuser`). `playwright-cli`'s `pw-exec`, which the host shim runs
+  through `docker exec`, steps down by itself.
+- Stepping down needs `SETUID` and `SETGID`. A container run with
+  `--cap-drop=ALL` must add those two back, as the `playwright-cli` shim does;
+  the process has no capabilities left afterwards.
+- A devcontainer whose config sets no `remoteUser` would open its terminals as
+  root; the checklist above sets `"remoteUser": "devuser"`.
+
+Each of the six keeps a copy of `dev-entrypoint` and ends with `ENV HOME`,
+`USER root` and the `ENTRYPOINT`. Setting `ENTRYPOINT` clears the base image's
+`CMD`, so each restates it. Checks fails a pull request if the copies differ,
+or if an image with a copy ends as another user or has no `ENTRYPOINT` running
+it. Each one's smoke test re-runs itself through `dev-entrypoint`, so its checks
+run as the user a real run gets, and checks that user: `devuser` on a normal
+Docker host such as CI's, root under rootless Docker.
+
+Their children inherit the entrypoint but still end with `USER devuser`. A
+container that starts as anyone but root passes straight through it, so the
+children run as `devuser` everywhere, as before, and under rootless Docker
+can't write bind mounts. `latex-sidecar`, `playwright-egress` and
+`playwright-kpxc` mount nothing of the host's and keep their own users.
 
 ## Repo notes
 

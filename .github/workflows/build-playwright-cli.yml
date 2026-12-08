@@ -107,10 +107,10 @@ jobs:
       - name: Smoke test under the shim's container flags
         run: |
           docker run --rm --init --entrypoint /bin/sh \
-            --cap-drop=ALL --security-opt no-new-privileges \
+            --cap-drop=ALL --cap-add=SETUID --cap-add=SETGID --security-opt no-new-privileges \
             --read-only \
             --tmpfs /tmp:rw,nosuid,nodev,size=1g \
-            --tmpfs /home/devuser:rw,nosuid,nodev,uid=1000,gid=1000,size=512m \
+            --tmpfs /home/devuser:rw,nosuid,nodev,mode=1777,size=512m \
             --memory 4g --pids-limit 2048 \
             -v "$GITHUB_WORKSPACE/playwright-cli/smoke-test.sh:/smoke-test.sh:ro" \
             smoke-test:local /smoke-test.sh

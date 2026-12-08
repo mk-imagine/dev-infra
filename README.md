@@ -26,6 +26,8 @@ All images live under `ghcr.io/mk-imagine/`:
 | [`playwright-egress`](#playwright-egress) | Squid egress proxy for a `playwright-cli` browser — refuses the host and every local network | `playwright-egress/` |
 | [`playwright-kpxc`](#playwright-kpxc) | KeePassXC browser-protocol client — fetches one login for a host helper to fill into a `playwright-cli` browser | `playwright-kpxc/` |
 
+> **Runtime user.** The standalone images that take bind mounts (`py-sci-base`, `latex-base`, `plantuml`, `r-stats-base`, `py-torch-cuda`, `playwright-cli`) start as root and step down to `devuser` (UID 1000) in `dev-entrypoint`, except under rootless Docker, where container root is the unprivileged host user who owns the mounted files, so it stays. `--user 0` no longer gives root, in them or their children (use `-e DEV_ENTRYPOINT_STAY=1`), and `docker exec` into one of the six runs as root unless given `-u devuser`. Details in CLAUDE.md, *User inside containers*.
+
 ### Image dependencies
 
 Each image's full dependency list, including packages inherited from parent images. Inherited dependencies are marked with the source image.
@@ -351,9 +353,9 @@ Swap `plantuml:local` for `ghcr.io/mk-imagine/plantuml:latest` once the workflow
 
 ```bash
 docker run -d --rm --init --name pw-<session>-<hash> \
-  --cap-drop=ALL --security-opt no-new-privileges --read-only \
+  --cap-drop=ALL --cap-add=SETUID --cap-add=SETGID --security-opt no-new-privileges --read-only \
   --tmpfs /tmp:rw,nosuid,nodev,size=1g \
-  --tmpfs /home/devuser:rw,nosuid,nodev,uid=1000,gid=1000,size=512m \
+  --tmpfs /home/devuser:rw,nosuid,nodev,mode=1777,size=512m \
   --memory 4g --pids-limit 2048 \
   --network pw-<session>-<hash> \
   -e PLAYWRIGHT_MCP_PROXY_SERVER=http://pw-<session>-<hash>-proxy:3128 \

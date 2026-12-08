@@ -38,3 +38,13 @@ RUN Rscript /tmp/install.R
 RUN mkdir -p /home/devuser/.pandoc/csl && \
     curl -sL -o /home/devuser/.pandoc/csl/apa.csl \
       https://www.zotero.org/styles/apa
+
+# Start as root: dev-entrypoint steps down to devuser on a normal Docker host
+# and stays root under rootless Docker, where root is the host user who owns
+# the mounted files ("User inside containers" in CLAUDE.md).
+COPY --chmod=755 dev-entrypoint /usr/local/bin/dev-entrypoint
+ENV HOME=/home/devuser
+USER root
+ENTRYPOINT ["/usr/local/bin/dev-entrypoint"]
+# Setting ENTRYPOINT clears the CMD inherited from the base image.
+CMD ["R"]
