@@ -14,6 +14,8 @@ on:
     paths:
       - "latex-base/**"
       - ".github/workflows/build-latex-base.yml"
+  # A manual run rebuilds from scratch, so Debian's updates to the runtime
+  # packages reach the image with no commit here (scripts/update-latex.sh).
   workflow_dispatch:
 
 # A newer push to the same pull request replaces a run still in progress. Runs
@@ -79,6 +81,8 @@ jobs:
           labels: ${{ steps.meta.outputs.labels }}
           load: true
           tags: smoke-test:local
+          # A dispatched run ignores every cached layer (see on.workflow_dispatch).
+          no-cache: ${{ github.event_name == 'workflow_dispatch' }}
           # Scoped per image and platform, so neither the two legs nor two
           # images evict each other's layers.
           cache-from: type=gha,scope=latex-base-${{ matrix.platform }}
@@ -110,7 +114,9 @@ jobs:
           platforms: ${{ matrix.platform }}
           labels: ${{ steps.meta.outputs.labels }}
           outputs: type=image,name=${{ env.IMAGE }},push-by-digest=true,name-canonical=true,push=true
-          cache-from: type=gha,scope=latex-base-${{ matrix.platform }}
+          # On a fresh rebuild the GHA cache still holds the old layers under the
+          # same keys, so read only the builder's own: the layers just tested.
+          cache-from: ${{ github.event_name != 'workflow_dispatch' && format('type=gha,scope=latex-base-{0}', matrix.platform) || '' }}
 
       # The artifact is the digest itself, carried as an empty file named after
       # it -- the merge job only needs the identifiers, not the images.
@@ -192,3 +198,27 @@ jobs:
               || { echo "::error::linux/$arch missing from ${IMAGE}:latest manifest"; exit 1; }
             echo "ok: linux/$arch present"
           done
+
+  trigger-children:
+    # Starts each child only once this image's new tag exists. Never runs for a
+    # pull request, which publishes nothing for a child to build on.
+    if: github.event_name != 'pull_request'
+    needs: merge
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write
+      contents: read
+    strategy:
+      matrix:
+        workflow:
+          - build-latex-cv.yml
+    steps:
+      - uses: actions/github-script@v8
+        with:
+          script: |
+            await github.rest.actions.createWorkflowDispatch({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              workflow_id: '${{ matrix.workflow }}',
+              ref: 'main'
+            });

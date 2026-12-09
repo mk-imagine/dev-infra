@@ -117,6 +117,11 @@ natbib                  # Flexible citation commands for author-year and numeric
 # PDF Features and Hyperlinks
 # -----------------------------------------------------------------------------
 hyperref                # Hyperlinks, PDF metadata, bookmarks, and cross-refs
+nameref                 # \nameref cross-references; hyperref loads it. Split out
+                        #   of the hyperref package upstream between 7.01r and 7.01u;
+                        #   `tlmgr update --all` does not install a split-off
+                        #   package, so after an update every document that loads
+                        #   hyperref failed at "File `nameref.sty' not found".
 bookmark                # Fine-grained PDF bookmark control (extends hyperref)
 hycolor                 # Color support for hyperref links
 pdfescape               # Escape special characters in PDF strings

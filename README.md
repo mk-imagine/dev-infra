@@ -10,6 +10,7 @@ All images live under `ghcr.io/mk-imagine/`:
 |-------|-------------|--------|
 | [`latex-sidecar`](#latex-sidecar) | TinyTeX init container — populates `latex-shared` volume | `latex-sidecar/` |
 | [`latex-base`](#latex-base) | Minimal Debian runtime for building LaTeX from `latex-shared` | `latex-base/` |
+| [`latex-cv`](#latex-cv) | `latex-base` with the sidecar's TinyTeX baked in, plus EB Garamond and microtype — for the CV repo, no volume | `latex-cv/` |
 | [`r-stats-base`](#r-stats-base) | R 4.5.2, pandoc 3.9, radian, core R packages | `r-stats-base/` |
 | [`r-stats-psy`](#r-stats-psy) | Base + psychology statistics R packages | `r-stats-psy/` |
 | [`py-sci-base`](#py-sci-base) | Python 3.13, numpy, pandas, openpyxl, system essentials | `py-sci-base/` |
@@ -43,14 +44,14 @@ Each image's full dependency list, including packages inherited from parent imag
 | Category | Packages |
 |----------|----------|
 | TeX/LaTeX Core | tex, latex, latex-bin, plain, etex, kpathsea, tex-ini-files, latexconfig, texlive.infra, texlive-scripts, texlive-scripts-extra, metafont, mfware, knuth-lib, latexmk, tools |
-| LaTeX3 | l3kernel, l3backend, l3packages |
+| LaTeX3 | l3kernel, l3packages |
 | PDF/Output Drivers | pdftex, dvipdfmx, dvips, epstopdf, epstopdf-pkg, extractbb |
 | Fonts | cm, ec, lm, lm-math, amsfonts, psnfss, doublestroke, inconsolata, helvetic, times, symbol, zapfding, fontspec, latex-fonts, glyphlist, modes |
 | Math | amsmath, amscls, cancel, unicode-math, lualatex-math |
 | Graphics | graphics, graphics-cfg, graphics-def, xcolor |
 | Typesetting/Layout | geometry, booktabs, float, listings, fancyvrb, framed, setspace, mdwtools, enumitem, textpos |
 | Bibliography | bibtex, natbib |
-| PDF/Hyperlinks | hyperref, bookmark, hycolor, pdfescape, gettitlestring, rerunfilecheck |
+| PDF/Hyperlinks | hyperref, nameref, bookmark, hycolor, pdfescape, gettitlestring, rerunfilecheck |
 | Programming Utilities | etoolbox, etexcmds, ltxcmds, letltxmacro, iftex, infwarerr, filehook, kvoptions, kvsetkeys, kvdefinekeys, xkeyval, intcalc, bigintcalc, refcount, uniquecounter, stringenc, atbegshi, atveryend, auxhook, firstaid, ctablestack, bitset, pdftexcmds |
 | Unicode/Language | babel, babel-english, hyph-utf8, hyphen-base, dehyph, unicode-data, euenc, xunicode, tipa, selnolig |
 | LuaTeX | luatex, luahbtex, luaotfload, lualibs, luatexbase, lua-uni-algos, lua-alt-getopt |
@@ -88,6 +89,18 @@ Each image's full dependency list, including packages inherited from parent imag
 > `tlmgr update --self`, or delete it and re-run the sidecar to repopulate.
 
 > **No baked TeX.** TinyTeX lives entirely in the `latex-shared` volume — do not `apt install texlive` here. Projects needing packages beyond the sidecar's list install them on demand with `tlmgr install <pkg>` (into the mounted volume).
+
+---
+
+#### `latex-cv`
+
+> Parents: `latex-base` (the runtime) and `latex-sidecar` (the TeX, copied from its `/opt/staging/TinyTeX`). The one LaTeX image with TeX baked in, for a separate, private repository's CV and resume: a volume keeps whatever package revisions it was filled with, and the resume's two-page limit, which its CI checks, needs that machine and CI to typeset with identical TeX. The consumer pins this image by digest, so an update reaches it only as a pin change its CI can check. **Do not mount `latex-shared` on it**: a volume at `/opt/TinyTeX` hides the baked TeX.
+
+**LaTeX packages (via tlmgr), added to the sidecar's:** ebgaramond, microtype
+
+**Inherited from `latex-sidecar`:** TinyTeX and every package in its list (above), as of the sidecar build it copied. Only `tlmgr` itself is updated here; package updates come from the sidecar (see *Updating LaTeX*).
+
+**Inherited from `latex-base`:** perl, libfontconfig1, fontconfig, gnupg, wget, ca-certificates, git, python3, poppler-utils; `devuser` and `dev-entrypoint`
 
 ---
 
@@ -458,8 +471,9 @@ published:
 
 | Workflow | Path trigger | Cascades to |
 |----------|--------------|-------------|
-| `build-latex-sidecar.yml` | `latex-sidecar/` | — (standalone) |
-| `build-latex-base.yml` | `latex-base/` | — (standalone) |
+| `build-latex-sidecar.yml` | `latex-sidecar/` | `build-latex-cv.yml` |
+| `build-latex-base.yml` | `latex-base/` | `build-latex-cv.yml` |
+| `build-latex-cv.yml` | `latex-cv/` | — |
 | `build-plantuml.yml` | `plantuml/` | — (standalone) |
 | `build-playwright-cli.yml` | `playwright-cli/` | — (standalone) |
 | `build-playwright-egress.yml` | `playwright-egress/` | — (standalone) |
@@ -478,6 +492,10 @@ published:
 
 All workflows also support `workflow_dispatch` for manual rebuilds
 (`gh workflow run <name>.yml`, or the Actions UI "Run workflow" button).
+A dispatched run of `build-latex-sidecar.yml`, `build-latex-base.yml` or
+`build-latex-cv.yml` builds without the layer cache, so it installs today's
+TeX Live and Debian packages; `scripts/update-latex.sh` relies on that (see
+*Updating LaTeX*).
 
 `build-playwright-cli.yml`, `build-playwright-egress.yml` and
 `build-playwright-kpxc.yml` run their smoke tests twice: once like every other
@@ -495,7 +513,7 @@ and `.github/scripts/check-repo.py`, which catches what no build reports — two
 images sharing a cache scope, a child missing from its parent's
 `trigger-children`, a missing smoke test, the copied LaTeX label drifting.
 **Check TeX Live package names** (`check-tex-packages.yml`) confirms every entry
-in `latex_packages.txt` still exists upstream, when the list changes and weekly.
+in `latex-sidecar/` and `latex-cv/latex_packages.txt` still exists upstream, when a list changes and weekly.
 **Check Playwright CLI version** (`check-playwright-cli-version.yml`) fails while
 npm has a newer `@playwright/cli` than `playwright-cli/Dockerfile` pins, when the
 Dockerfile changes and weekly.
@@ -529,10 +547,36 @@ The init container is idempotent — safe to re-run if the volume is already pop
 |-----------|---------|
 | First-time setup | `docker run --rm -v latex-shared:/opt/TinyTeX ghcr.io/mk-imagine/latex-sidecar:latest` |
 | Repopulate after deletion | Same as above |
-| Upgrade TinyTeX | Pull latest sidecar, delete volume, repopulate |
+| Update every TeX package (images and this volume) | `scripts/update-latex.sh` |
+| Move the volume to a new TeX Live year | `scripts/update-latex.sh --recreate-volume` |
 | Install a package | `tlmgr install <pkg>` from any running container |
 | List installed packages | `tlmgr list --only-installed` |
 | Inspect volume | `docker volume inspect latex-shared` |
+
+### Updating LaTeX
+
+`scripts/update-latex.sh` brings every LaTeX image, and this machine's
+`latex-shared` volume, up to today's TeX Live. It runs on the host with `gh` and
+`docker` and installs nothing:
+
+1. dispatches from-scratch builds of `latex-sidecar` and `latex-base` on `main`
+   and waits for them and for the `latex-cv` build they cascade to;
+2. pulls the three images;
+3. updates the volume in place: `tlmgr update --self --all`, then the sidecar's
+   package list, which names packages split off upstream that `--all` skips
+   (`nameref`). Packages a project installed into the volume itself stay;
+4. prints the new digests. The CV repository pins `latex-cv` by digest, so the new TeX
+   reaches it as a one-line pin change that its CI checks (page count included).
+
+`--local` skips the CI part, for a second machine once the images are published.
+
+**A new TeX Live year** (spring, once TinyTeX ships it) arrives the same way: the
+from-scratch sidecar build installs it. Only the volume cannot follow in place,
+because `tlmgr` will not update one year's install from the next year's
+repository. The script stops, names the containers that use the volume (Docker
+will not delete a volume a container holds, even a stopped one), and
+`--recreate-volume` repopulates it once they are removed. A devcontainer is
+recreated when reopened, and reinstalls any extra packages its setup script adds.
 
 ## Interface contract for consuming devcontainers
 
