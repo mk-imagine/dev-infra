@@ -192,11 +192,13 @@ def check_runtime_user(images):
     for image in roots[1:]:
         if pathlib.Path(image, DEV_ENTRYPOINT).read_bytes() != pathlib.Path(roots[0], DEV_ENTRYPOINT).read_bytes():
             problem(f"{image}/{DEV_ENTRYPOINT}", f"differs from {roots[0]}/{DEV_ENTRYPOINT}; every copy must be identical")
+    # The image runs on its last FROM, the final stage. An earlier FROM is a build
+    # stage it copies from (latex-cv's latex-sidecar), whose user does not carry over.
     parents = {}
     for image in images:
         found = FROM_OWN.findall(pathlib.Path(image, "Dockerfile").read_text())
         if found:
-            parents[image] = found[0]
+            parents[image] = found[-1]
 
     def root_of(image):
         seen = set()

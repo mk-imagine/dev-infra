@@ -1,6 +1,7 @@
 #!/bin/sh
-# Every package named in latex-sidecar/latex_packages.txt exists in the TeX Live
-# repository the sidecar installs from.
+# Every package named in a package list (latex-sidecar/latex_packages.txt by
+# default, or latex-cv's) exists in the TeX Live repository both images
+# install from.
 #
 # TeX Live changes with no commit here. l3backend was folded into l3kernel
 # upstream between two sidecar builds, and the next build failed with "package
