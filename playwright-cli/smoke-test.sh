@@ -139,6 +139,24 @@ if pw-exec fill-secret </dev/null >/dev/null 2>&1; then rc=0; else rc=$?; fi
 ev() { pw-exec --raw eval "$1" 2>&1; }
 pending() { ev '() => window.__pwPasskey.pending()'; }
 pw-exec goto "http://localhost:$port/passkey" >goto.log 2>&1 || { cat goto.log >&2; fail "goto /passkey failed"; }
+
+# The page is told there is a platform authenticator (KeePassXC, which verifies
+# the user by unlocking); headless Chromium reports none, and sites such as Duo
+# then never offer a passkey. Such sites may offer to enroll one, and a creation
+# request would never settle either, so it is refused at once.
+[ "$(ev '() => PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable()')" = true ] \
+  || fail "isUserVerifyingPlatformAuthenticatorAvailable() is not true, so sites that need a platform authenticator never offer a passkey"
+[ "$(ev '() => PublicKeyCredential.getClientCapabilities().then(c => c.userVerifyingPlatformAuthenticator === true && c.passkeyPlatformAuthenticator === true)')" = true ] \
+  || fail "getClientCapabilities() does not report a platform authenticator"
+created=$(ev "() => Promise.race([
+  navigator.credentials.create({publicKey: {challenge: new Uint8Array([1, 2, 3]), rp: {id: 'localhost', name: 'pw'},
+    user: {id: new Uint8Array([1]), name: 'u', displayName: 'u'}, pubKeyCredParams: [{type: 'public-key', alg: -7}],
+    authenticatorSelection: {authenticatorAttachment: 'platform', userVerification: 'required'}, timeout: 60000}})
+    .then(() => 'created', e => e.name),
+  new Promise(r => setTimeout(() => r('still pending'), 5000))])")
+[ "$created" = '"NotAllowedError"' ] \
+  || fail "a passkey creation request was not refused at once with NotAllowedError ($created), so a site offering to enroll one would freeze"
+
 ev "() => ask('autofill', {mediation: 'conditional'})" >/dev/null
 [ "$(pending)" = null ] || fail "an autofill (conditional) request was held; it should be left to the browser"
 pw-exec click '#count' >/dev/null 2>&1 && [ "$(ev '() => clicks')" = 1 ] || fail "the page stopped taking clicks under an autofill request"
