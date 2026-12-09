@@ -15,3 +15,6 @@ RUN Rscript /tmp/install.R
 # install.packages() only warns.
 ARG ROUTLIERS_VERSION=0.0.0.3
 RUN Rscript -e "install.packages('https://cran.r-project.org/src/contrib/Archive/Routliers/Routliers_${ROUTLIERS_VERSION}.tar.gz', repos = NULL, type = 'source'); library(Routliers)"
+
+# Start as root, like r-stats-base: its dev-entrypoint steps down at run time.
+USER root

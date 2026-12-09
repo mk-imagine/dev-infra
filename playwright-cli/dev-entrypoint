@@ -1,0 +1,26 @@
+#!/bin/sh
+# dev-entrypoint: runs the container's command as devuser, unless container root
+# is already an unprivileged host user, as under rootless Docker.
+#
+# Every dev-infra image that works on bind-mounted files starts as root and comes
+# through here (see "User inside containers" in CLAUDE.md). On a normal Docker
+# host (Docker Desktop, CI runners) container root is the host's root, so the
+# command steps down to devuser (uid 1000), as when these images ran USER
+# devuser. Under rootless Docker, container root is the host user who runs
+# Docker and owns the mounted files, while devuser maps to a host ID that owns
+# none of them, so the command stays root: on the host it is that user, no more.
+# The first line of /proc/self/uid_map reads "0 0 4294967295" only when
+# container root is the host's root.
+#
+# DEV_ENTRYPOINT_STAY=1 keeps root on a normal host too, for a command that
+# needs it: --user 0 no longer does, since the image starts as root either way.
+#
+# Every image that has this file keeps an identical copy; Checks compares them.
+set -eu
+if [ "$(id -u)" = 0 ] && [ -z "${DEV_ENTRYPOINT_STAY:-}" ]; then
+  read -r inside outside count </proc/self/uid_map
+  if [ "$inside $outside $count" = "0 0 4294967295" ]; then
+    exec setpriv --reuid=devuser --regid=devuser --init-groups -- "$@"
+  fi
+fi
+exec "$@"

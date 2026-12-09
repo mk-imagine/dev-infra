@@ -16,6 +16,10 @@ latex-base             ← standalone minimal Debian runtime that CONSUMES latex
 
 plantuml               ← standalone PlantUML CLI (JRE + Graphviz + pinned plantuml.jar)
 
+playwright-cli         ← standalone Playwright CLI + headless Chromium (one container per Claude Code session)
+playwright-egress      ← standalone Squid egress proxy for playwright-cli (refuses the host and local networks)
+playwright-kpxc        ← standalone KeePassXC browser-protocol client for a host login helper (no network)
+
 py-torch-cuda          ← standalone GPU/PyTorch image (CUDA wheels, amd64-only)
 
 r-stats-base           ← rocker/r-ver:4.5.2, pandoc, radian, core R packages
@@ -147,7 +151,8 @@ package per line.
 **Pinned versions** live in Dockerfile `ARG`/`FROM` lines, not in any list file:
 `r-stats-base` (`rocker/r-ver:4.5.2`, `ARG PANDOC_VERSION`), `r-stats-psy`
 (`ARG ROUTLIERS_VERSION`), `py-sci-base`
-(`python:3.13-slim`), `plantuml` (`ARG PLANTUML_VERSION`). Bumping any of these
+(`python:3.13-slim`), `plantuml` (`ARG PLANTUML_VERSION`), `playwright-cli`
+(`node:24-bookworm-slim`, `ARG PLAYWRIGHT_CLI_VERSION`). Bumping any of these
 is a base-image change — expect the whole downstream chain to rebuild.
 
 **After any package or image change, update `README.md`.** It carries the
@@ -164,7 +169,9 @@ from" list. Nothing generates or verifies those tables — they drift silently.
 3. Copy `install.R` verbatim from an existing R child image (it's identical across all R images)
 4. Add `.github/workflows/build-r-stats-<name>.yml` (copy an existing child workflow)
 5. Add `build-r-stats-<name>.yml` to the `trigger-children` matrix in `build-r-stats-base.yml`
-6. Add `r-stats-<name>/smoke-test.sh`, checking what the new image adds
+6. Add `r-stats-<name>/smoke-test.sh`, checking what the new image adds, and copy
+   the dev-entrypoint prelude and user check from an existing child's
+7. End the Dockerfile with `USER root` (see *User inside containers*)
 
 ### Python child image
 
@@ -172,7 +179,9 @@ from" list. Nothing generates or verifies those tables — they drift silently.
 2. `FROM` the appropriate parent image
 3. Add `.github/workflows/build-py-sci-<name>.yml`
 4. Add the workflow filename to the `trigger-children` matrix in the parent's workflow
-5. Add `py-sci-<name>/smoke-test.sh`, checking what the new image adds
+5. Add `py-sci-<name>/smoke-test.sh`, checking what the new image adds, and copy
+   the dev-entrypoint prelude and user check from an existing child's
+6. End the Dockerfile with `USER root` (see *User inside containers*)
 
 Step 4/5 is the one that gets forgotten — a new image builds fine on its own push
 and then never rebuilds when its parent changes. The Checks workflow now fails any
@@ -180,7 +189,7 @@ pull request that misses it.
 
 ## CI/CD
 
-Workflows live in `.github/workflows/`, one per image. All are structurally identical except `build-py-torch-cuda.yml` (see the table above). Each triggers on a `push` to `main` or a `pull_request` that touches its image directory or its own workflow file, plus `workflow_dispatch`, and runs:
+Workflows live in `.github/workflows/`, one per image. All are structurally identical except `build-py-torch-cuda.yml` (see the table above) and `build-playwright-cli.yml`, `build-playwright-egress.yml` and `build-playwright-kpxc.yml`, which each add one step, the egress and kpxc ones also rebuilding weekly from scratch (see *Playwright CLI image*). Each triggers on a `push` to `main` or a `pull_request` that touches its image directory or its own workflow file, plus `workflow_dispatch`, and runs:
 
 - **`build`** — a matrix with one job per architecture, each on a runner *of* that architecture (`ubuntu-latest` for amd64, `ubuntu-24.04-arm` for arm64). There is no QEMU anywhere in this repo. Each leg builds into the runner's Docker and runs `<image>/smoke-test.sh` inside it; only if that passes does it push the image **untagged, by digest** and upload the digest as an artifact. The push rebuilds from the builder's cache, so the pushed layers are the tested ones.
 - **`merge`** — binds both digests into one manifest list, applies `latest` and the short SHA, then fails the run unless `linux/amd64` and `linux/arm64` are both present in the published manifest.
@@ -216,7 +225,7 @@ When copying a workflow for a new image, these are what must change:
 
 **The cache scope is the one that fails silently.** Leave another image's name in `scope=` and the two images share one cache and evict each other's layers on every build — no error, just builds that never get faster. The Checks workflow rejects it.
 
-Manual rebuild: `gh workflow run build-<name>.yml`, or the GitHub Actions UI "Run workflow" button.
+Manual rebuild: `gh workflow run build-<name>.yml`, or the GitHub Actions UI "Run workflow" button. For `playwright-egress` and `playwright-kpxc` a manual run skips the layer cache, like their weekly runs.
 
 ### Checks
 
@@ -232,6 +241,8 @@ Having no path filter is what lets it be a **required status check**. The per-im
 
 `.github/workflows/check-tex-packages.yml` confirms every name in `latex-sidecar/latex_packages.txt` exists in the TeX Live repository the sidecar installs from, by reading that repository's package database directly — `tlmgr info` answers from a local copy and can report a removed package as present. It runs when the list changes and weekly, because TeX Live changes with no commit here: `l3backend` was folded into `l3kernel` between two sidecar builds. It stays out of Checks so a mirror outage cannot block unrelated pull requests. GitHub emails a scheduled run's failure to whoever last edited its `cron:` line.
 
+`.github/workflows/check-playwright-cli-version.yml` fails while npm has a newer `@playwright/cli` than `playwright-cli/Dockerfile` pins. Each release pins its own Chromium, and that Chromium runs untrusted pages with its own sandbox off, so a stale pin is a stale browser that no commit here would reveal. It runs when the Dockerfile changes and weekly, and stays out of Checks for the same reason as the TeX check: a registry outage or a new upstream release must not block unrelated pull requests.
+
 The same checks, locally from the repository root, with nothing installed on the host:
 
 ```bash
@@ -240,13 +251,185 @@ git ls-files -z '*.sh' | xargs -0 docker run --rm -v "$PWD":/mnt -w /mnt koalama
 docker run --rm -v "$PWD":/repo -w /repo python:3.13-slim \
   sh -c 'pip install -q --root-user-action=ignore "pyyaml>=6,<7" && python .github/scripts/check-repo.py'
 sh .github/scripts/check-tex-packages.sh
+sh .github/scripts/check-playwright-cli-version.sh
 ```
+
+## Playwright CLI image
+
+`playwright-cli` and `playwright-egress` are the container half of a pair. The
+host half lives in a separate, private repository: a `playwright-cli` shim on the
+host `PATH` that starts, per Claude Code session and project, an `--internal`
+Docker network with no route out, a `playwright-cli` container on it, and a
+`playwright-egress` proxy on it and on a shared egress network, then forwards
+each command with `docker exec <container> pw-exec …`; a SessionEnd hook that
+removes the session's containers and network; and a sync script that copies the
+CLI's skill out of the image (`/opt/playwright-cli/skill/`) and pins the image
+digests. Claude itself stays on the host. A third image, `playwright-kpxc`,
+serves a host login helper in the same repository, which fetches a login from
+KeePassXC and fills it through `pw-exec fill-secret`, or answers a page's passkey
+request through `pw-exec passkey-answer`.
+
+The proxy exists because Chromium's local-network protection blocks a page's own
+requests to the host (fetch, images, iframes) but not top-level navigations the
+page starts (timer, meta refresh, link click, `window.open`): without it, any
+visited page could send requests to services listening on the host through
+`host.docker.internal`.
+
+What `playwright-cli` promises the shim, all checked by its smoke test:
+
+- **`pw-exec`** records each call in `/tmp/pw-heartbeat` and refuses `close-all`
+  and `kill-all`, which would close the browsers of other agents sharing the
+  container. It finds the command with the CLI's own `parseArgs`; do not
+  replace that with a shell scan of the arguments, which reads the `true` in
+  `--json true close-all` as the command and lets `close-all` through.
+- **`pw-exec fill-secret <target>`** runs `pw-fill-secret`, which fills the
+  text on stdin and never puts it on a command line: it runs the CLI's entry
+  point in-process with `process.argv` set in memory, so `/proc/<pid>/cmdline`
+  (what `ps` and `docker top` read) holds only the target. Do not "simplify" it
+  to spawning `playwright-cli fill <target> <text>`. It passes `--raw` and
+  redacts the text from anything the CLI prints. The smoke test puts a recording
+  `playwright-cli` first on `PATH` and scans `/proc` to catch a regression.
+- **Passkey requests never freeze a page.** Unhandled, a passkey request
+  (`navigator.credentials.get` with `publicKey`) never settles in headless
+  Chromium, even past its timeout, and the page stops taking input. The image
+  sets `PLAYWRIGHT_MCP_INIT_SCRIPT` to `pw-passkey.js`, which every page loads
+  first: it holds the top page's request for a host helper
+  (`window.__pwPasskey.pending()`, `.answer()`, `.cancel()`) and rejects it with
+  `NotAllowedError` after the page's timeout (clamped to 10 s–10 min) or on
+  its `AbortSignal`. Autofill (`mediation: "conditional"`) requests, requests
+  from frames, and requests whose rpId is not the page's domain go to Chromium
+  unchanged. `answer()` takes only an answer whose clientDataJSON names the
+  held challenge and origin.
+- **The top page sees a platform authenticator.** `pw-passkey.js` makes
+  `PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable()` true
+  and adds `userVerifyingPlatformAuthenticator` and `passkeyPlatformAuthenticator`
+  to `getClientCapabilities()`: KeePassXC holds the passkeys and verifies the
+  user by unlocking. Headless Chromium reports none, and sites that offer a
+  passkey only on such a device (Duo's "Use device verification") fall back to
+  phone pushes. A site that sees one may offer to enroll a passkey, and
+  `navigator.credentials.create` with `publicKey` never settles here either, so
+  it is refused at once with `NotAllowedError`, as a dismissed dialog would;
+  nothing creates passkeys. Conditional (passkey upgrade) creation goes to
+  Chromium, which refuses it at once itself. Frames keep Chromium's answers,
+  since their requests are not held.
+- **`pw-exec passkey-answer`** runs `pw-passkey-answer`, which hands the answer
+  on stdin to the page the way `fill-secret` fills a password: in-process, off
+  every command line, redacted from output. It exits 0 only if the page took
+  the answer. The smoke test catches a held autofill request, a missing
+  challenge check, a missing timeout floor and an answer on a command line.
+- **`pw-idle-watchdog`** is the main process and exits after `PW_IDLE_TIMEOUT`
+  seconds (default 7200) without a call. With `--rm`, that removes the
+  container when the SessionEnd hook never ran (crash, `kill -9`).
+- **Settings are environment variables**, which outrank any `cli.config.json`:
+  `NO_UPDATE_NOTIFIER=1` keeps the CLI from advising the agent to
+  `npm install -g`; `PLAYWRIGHT_MCP_FILE_PATHS=absolute` prints paths the host
+  can open, since the shim mounts the output directory at the same path.
+- **It works under the shim's flags**: read-only root, tmpfs `/tmp` and home,
+  no capabilities, `no-new-privileges`, 4g memory, 2048 pids. Browsers live in
+  `/ms-playwright` so the tmpfs home does not hide them.
+
+What `playwright-egress` promises the shim, all checked by its smoke test:
+
+- **It refuses every local destination by resolved address**: `0.0.0.0/8`
+  (OrbStack's host alias `0.250.250.254`), private and CGNAT ranges (Docker
+  Desktop's `192.168.65.254`), loopback, link-local, benchmarking,
+  multicast/reserved, and the IPv6 equivalents, so a public name that resolves
+  to one is refused too. Do not narrow the list to named hosts.
+- **Host ports open only by name, only when listed.** `PW_HOST_PORTS` sets
+  them at start and `pw-egress set-ports` replaces them in the running proxy,
+  effective from the next request: Squid asks `pw-egress optin-helper`, which
+  reads `/tmp/pw-host-ports` on each request to the host's name, so nothing
+  reloads and the browser's connection to the proxy never drops. The name ACL is
+  `dstdomain -n` (`PW_HOST_NAME`, default `host.docker.internal`); do not drop
+  `-n`: without it Squid looks up a raw-IP URL's name in reverse DNS, and the
+  host's address would match the name.
+- **It exits once its browser is gone** (`PW_BROWSER_HOST` stops resolving),
+  so `--rm` removes it after the browser's idle watchdog or a lost hook.
+- **It works under the shim's flags**: read-only root, tmpfs `/tmp`, no
+  capabilities (Squid's ICMP `pinger` is off for that reason), 256m memory,
+  256 pids, running as `devuser`.
+
+What `playwright-kpxc` promises the host's login helper, all checked by its
+smoke test against a stand-in for KeePassXC that speaks the same encrypted
+protocol:
+
+- **A password reaches the helper only in a `relay` frame.** Every stdout
+  frame without a top-level `relay` key goes on to KeePassXC; stderr status
+  never carries a password or the connection key.
+- **It locks the database right after fetching**, and only after the selected
+  database accepted the connection, so it never locks a database the
+  connection was not made in.
+- **It reads KeePassXC's replies as one stream.** KeePassXC writes compact
+  JSON messages with nothing between them, and `keepassxc-proxy` frames
+  whatever one socket read returned, so a frame can hold several messages (the
+  `database-locked` notice and the reply to `lock-database` often arrive
+  together) or part of one. The smoke test sends coalesced and split frames.
+- **`passkey` sends KeePassXC only a page's https origin and the publicKey
+  fields KeePassXC reads**, refusing anything else before contacting it.
+  KeePassXC checks the rpId against the origin and signs the challenge itself;
+  the answer reaches the helper only in a `relay` frame, and the database is
+  locked afterwards, as for `login`.
+- **It refuses a reply whose nonce is not the request's plus one** before
+  using anything in it.
+- **It waits for the user to unlock.** KeePassXC answers a locked database at
+  once (error 1), after bringing up its unlock window, and announces the unlock
+  later with an unrequested `database-unlocked` notice; `connect`, `login` and
+  `passkey` wait for that notice and ask again. The helper's timeout bounds the wait.
+- **It works under the helper's flags**: no network, read-only root, tmpfs
+  `/tmp`, no capabilities, 128m memory, 64 pids. The stored connection is
+  mounted read-only at `/run/kpxc/connection.json`, a directory the image makes
+  because the root is read-only.
+
+**`build-playwright-cli.yml`, `build-playwright-egress.yml` and
+`build-playwright-kpxc.yml` deviate from the shared workflow:** a second smoke
+step runs the same `smoke-test.sh` under the flags the host side starts the
+container with (the shim's, or for `playwright-kpxc` the login helper's). Keep
+those flag lists identical to the host's; a change on one side alone means CI
+tests a container nobody runs.
+
+**`build-playwright-egress.yml` and `build-playwright-kpxc.yml` also rebuild
+every Monday, from scratch.** The proxy is the browser's only way out and the
+client handles passwords, and Debian and the Python image publish security
+fixes with no commit here. Both Dockerfiles run `apt-get upgrade` (base tags are
+rebuilt only every few weeks), and scheduled and manual runs build with
+`no-cache`, then push without reading the GHA cache: that cache holds last
+week's layers under the same keys, and the builder's own cache holds the layers
+the smoke tests just ran. A pushed rebuild moves `latest` and the commit's
+short-SHA tag. `pynacl` stays at its pinned version; a rebuild does not bump it. The host runs the digests in its lock, so a rebuild
+reaches the host only when the sync script repins it; the shim warns once a
+pinned image is 30 days old.
+`playwright-egress/smoke-test.sh` re-runs itself under bash, which it needs for
+`/dev/tcp`, because CI starts every smoke test with `/bin/sh`.
+
+Do not add the Chromium headless shell back (the CLI drives full Chromium even
+when headless) or a display server (the containers are headless by design;
+`--headed` fails). Chromium runs with `--no-sandbox`, Playwright's default, so
+the container is the only sandbox — which is why the weekly version check
+exists.
 
 ## LaTeX sidecar design
 
 TinyTeX is baked into the image at `/opt/staging/TinyTeX` during build. The entrypoint copies it to the mounted volume (`/opt/TinyTeX`) on first run, then creates a `bin/current` symlink pointing at the arch-specific binary dir, and `chown`s the volume to UID 1000. The copy is idempotent — skipped if `/opt/TinyTeX/bin` already exists, which also means **a sidecar rebuild does not update an already-populated volume**; delete the volume and re-run to pick up new packages.
 
 Consuming devcontainers must mount `latex-shared` at `/opt/TinyTeX` and prepend `/opt/TinyTeX/bin/current` to `PATH`. Do not call `tinytex::install_tinytex()` or install system `texlive` in consuming images.
+
+## py-dsml and Google Colab
+
+`py-dsml` is pinned to Colab's default runtime: every installed Python package
+Colab also has gets Colab's exact version, inherited ones included. The versions
+live in `py-dsml/colab-constraints.txt`, generated by `py-dsml/colab-pins.py`
+from Google's published `pip freeze` (`googlecolab/backend-info`); never edit it
+by hand, and never pin a Colab package in `requirements.txt`. Regenerate in
+Docker, then review the diff:
+
+```bash
+docker run --rm -v "$PWD":/repo -w /repo python:3.13-slim python3 -I py-dsml/colab-pins.py update
+```
+
+The weekly **Check Colab pins** workflow (`check-colab-pins.yml`) fails once
+Colab's default has moved on and lists the changes. The smoke test fails the
+build if any package differs from the constraints. Details in
+`py-dsml/README.md`, *Pinned to Google Colab*.
 
 ## Devcontainer metadata
 
@@ -273,10 +456,50 @@ descendant's `ENV PATH` rather than overwriting it (see `py-dsml`, which prepend
 
 All images create `devuser` with UID 1000, matching the ownership the sidecar
 sets on `latex-shared`. R package installs run as `devuser` (site-library is
-chowned to it). Python installs run as root (pip into system site-packages),
-then the image switches to `devuser` as the default user — so a `pip install`
-inside a *running* container falls back to the user scheme and lands console
-scripts in `~/.local/bin`.
+chowned to it). Python installs run as root (pip into system site-packages).
+
+Every image that works on bind-mounted files (all but `latex-sidecar`,
+`playwright-egress` and `playwright-kpxc`, which mount nothing of the host's)
+**starts as root** and steps down in `/usr/local/bin/dev-entrypoint`:
+
+- On a normal Docker host (Docker Desktop, the CI runners), container root is
+  the host's root, and the command runs as `devuser`, as when these images set
+  `USER devuser`. A `pip install` inside a *running* container therefore still
+  falls back to the user scheme and lands console scripts in `~/.local/bin`.
+- Under rootless Docker, container root is the unprivileged host user who runs
+  Docker and owns the mounted files, while `devuser` maps to a subordinate ID
+  that owns none of them and can't write them. There the command stays root,
+  which on the host is that user and nothing more. The entrypoint tells the two
+  apart by the first line of `/proc/self/uid_map`, which reads `0 0 4294967295`
+  only when container root is the host's root.
+- `HOME` is `/home/devuser` either way.
+
+What starting as root changes for callers:
+
+- `--user 0` (or `root`) no longer gives root: the image starts as root either
+  way, and the entrypoint steps down. Pass `-e DEV_ENTRYPOINT_STAY=1` for a
+  command that needs root.
+- Whatever skips the entrypoint runs as root: `--entrypoint`, and `docker exec`
+  (add `-u devuser`). `playwright-cli`'s `pw-exec`, which the host shim runs
+  through `docker exec`, steps down by itself.
+- Stepping down needs `SETUID` and `SETGID`. A container run with
+  `--cap-drop=ALL` must add those two back, as the `playwright-cli` shim does;
+  the process has no capabilities left afterwards.
+- A devcontainer whose config sets no `remoteUser` would open its terminals as
+  root; the checklist above sets `"remoteUser": "devuser"`.
+
+The six standalone images (`py-sci-base`, `latex-base`, `plantuml`,
+`r-stats-base`, `py-torch-cuda`, `playwright-cli`) each keep a copy of
+`dev-entrypoint` and end with `ENV HOME`, `USER root` and the `ENTRYPOINT`.
+Setting `ENTRYPOINT` clears the base image's `CMD`, so each restates it. Their
+children inherit the entrypoint and end with `USER root`, after any steps they
+run as `devuser`; a container that starts as anyone but root passes straight
+through the entrypoint, so a child left ending `USER devuser` would quietly run
+as `devuser` everywhere. Checks fails a pull request if the copies differ, if an
+image with a copy has no `ENTRYPOINT` running it, or if an image under one ends
+as another user. Every smoke test re-runs itself through `dev-entrypoint`, so
+its checks run as the user a real run gets, and checks that user: `devuser` on a
+normal Docker host such as CI's, root under rootless Docker.
 
 ## Repo notes
 

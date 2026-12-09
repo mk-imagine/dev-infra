@@ -4,4 +4,5 @@ USER root
 COPY requirements.txt /tmp/
 RUN pip install --no-cache-dir -r /tmp/requirements.txt
 
-USER devuser
+# Start as root, like py-sci-base: its dev-entrypoint steps down at run time.
+USER root

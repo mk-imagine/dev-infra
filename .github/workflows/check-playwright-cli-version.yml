@@ -1,0 +1,35 @@
+name: Check Playwright CLI version
+
+on:
+  pull_request:
+    paths:
+      - "playwright-cli/Dockerfile"
+      - ".github/scripts/check-playwright-cli-version.sh"
+      - ".github/workflows/check-playwright-cli-version.yml"
+  push:
+    branches: [main]
+    paths:
+      - "playwright-cli/Dockerfile"
+      - ".github/scripts/check-playwright-cli-version.sh"
+      - ".github/workflows/check-playwright-cli-version.yml"
+  # A new @playwright/cli release, and with it a newer Chromium, arrives with no
+  # commit here. The image's Chromium runs untrusted pages with its own sandbox
+  # off, so a weekly run flags a stale pin. GitHub emails a scheduled run's
+  # failure to whoever last edited this cron line.
+  schedule:
+    - cron: "41 6 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  playwright-cli-version:
+    # Separate from Checks on purpose: it reads the npm registry, so a registry
+    # outage or a new upstream release would otherwise fail every pull request.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: playwright-cli/Dockerfile pins the latest @playwright/cli
+        run: sh .github/scripts/check-playwright-cli-version.sh

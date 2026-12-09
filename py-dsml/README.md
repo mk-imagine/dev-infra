@@ -6,6 +6,37 @@ Completes the notebook-authoring and headless-execution stack that the
 `py-sci-*` chain does not carry, so a consuming repo can generate, execute,
 and verify notebooks without installing anything at container start.
 
+## Pinned to Google Colab
+
+The notebooks this image executes run for students only in Google Colab, so
+every Python package installed here that Colab also has carries Colab's exact
+version: the libraries listed below, the Jupyter kernel stack inherited from
+`py-sci-jupyter`, and every dependency. `requirements.txt` names packages and
+explains why parity matters; the versions come from `colab-constraints.txt`.
+
+- **Source.** Google publishes the `pip freeze` of Colab's runtimes in
+  [`googlecolab/backend-info`](https://github.com/googlecolab/backend-info).
+  `colab-pins.py update` turns the default CPU runtime's list into pip
+  constraints. Its header records the source commit and Colab's Python version.
+- **Build.** The Dockerfile installs `requirements.txt` plus every installed
+  package Colab also has, all through the constraints, then runs `pip check`.
+  The three files stay in the image under `/usr/local/share/py-dsml/`.
+- **Smoke test.** `colab-pins.py verify` fails the build if any installed package
+  that Colab pins differs from Colab's version. A different Python patch release
+  is reported as a warning: the interpreter comes from `py-sci-base`.
+- **Following Colab.** The weekly `check-colab-pins.yml` fails once Colab's
+  default has moved on and lists what changed. To update, run
+  `python3 py-dsml/colab-pins.py update` (in Docker, see `CLAUDE.md`), review
+  the diff, and open a pull request; the build's smoke test checks the result.
+  Consuming repos that pin `py-dsml` by digest move only when they re-pin.
+- **Exceptions**, listed in the file's header:
+  - Packages Colab builds itself or installs from git (such as `google-colab`)
+    are dropped.
+  - Versions Colab has that were never published on PyPI (such as
+    `Mako 1.3.2.dev0`) are relaxed to the newest release at or below them.
+  - Packages Colab doesn't have, such as `imagehash` and the `optuna` stack
+    from `py-sci-jupyter-ml`, take whatever their ancestors or pip choose.
+
 ## What it adds
 
 | Package | Why |
@@ -14,10 +45,10 @@ and verify notebooks without installing anything at container start.
 | `matplotlib`, `seaborn` | Plotting. `seaborn` also pulls the statistical-plot layer used for distribution and correlation figures. |
 | `dill` | Serialization beyond `pickle` — lambdas, closures, and fitted-model bundles. |
 | `pytest` | Verification cells and build-script tests. |
-| `pillow` | Read back and measure rendered figures, and decode the training images CSC 509 feeds through torchvision. Already arrives as a `matplotlib` dependency; declared because figure scripts import it directly, and pinned to Colab (11.3.0) because image decoding sits under computed results. |
-| `torch`, `torchvision`, `torchaudio` (re-pinned) | Inherited from `py-sci-jupyter-torch` unpinned, and pinned here to Colab's CPU-runtime builds (`2.11.0+cpu` / `0.26.0+cpu` / `2.11.0+cpu`) from the PyTorch CPU index. The `+cpu` label exists only on that index, so a bad index fails the build instead of resolving PyPI's CUDA wheel. |
+| `pillow` | Read back and measure rendered figures, and decode the training images CSC 509 feeds through torchvision. Already arrives as a `matplotlib` dependency; declared because figure scripts import it directly. Image decoding sits under computed results, one more reason the environment is pinned to Colab. |
+| `torch`, `torchvision`, `torchaudio` (re-pinned) | Inherited from `py-sci-jupyter-torch` unpinned, and pinned here to Colab's CPU-runtime builds (`version+cpu`) from the PyTorch CPU index. The `+cpu` label exists only on that index, so a bad index fails the build instead of resolving PyPI's CUDA wheel. |
 | `tensorboard` | CSC 509 notebooks log training with `torch.utils.tensorboard.SummaryWriter`; Colab preinstalls it. The smoke test also reads the event files back, which is how a gate capture re-plots curves the live `%tensorboard` view cannot store. |
-| `gdown` | Fetches figures from Google Drive for the curriculum's `display_image()` helper. Colab preinstalls it; without it the execution gate stores an error message where each figure should be. Unpinned: it moves bytes and never touches a computed result. |
+| `gdown` | Fetches figures from Google Drive for the curriculum's `display_image()` helper. Colab preinstalls it; without it the execution gate stores an error message where each figure should be. |
 | `imagehash` | Perceptual image hashing for the image-dedup leakage screen — catches near-duplicates split across train/test, which exact hashing misses because a resize changes every byte. |
 | `librsvg2-bin` (apt) | `rsvg-convert`, the SVG renderer — see [Rendering figures](#rendering-figures). Pulls `libcairo2` itself, so cairo is not declared separately. |
 | `fonts-dejavu`, `fontconfig` (apt) | The figure typeface, plus the means to verify it actually resolved. |

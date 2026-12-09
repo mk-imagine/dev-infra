@@ -12,10 +12,23 @@
 # latex-sidecar's smoke test.
 set -eu
 
+# CI starts this script as root (--entrypoint /bin/sh). Re-run it through the
+# image's dev-entrypoint, as a real run starts, so the checks below run as the
+# user the image steps down to: devuser on a normal Docker host.
+if [ "$(id -u)" = 0 ] && [ -z "${SMOKE_VIA_ENTRYPOINT:-}" ]; then
+  SMOKE_VIA_ENTRYPOINT=1 exec /usr/local/bin/dev-entrypoint /bin/sh "$0" "$@"
+fi
+
 fail() { echo "FAIL: $*" >&2; exit 1; }
 
 # The latex-shared volume is owned by UID 1000; any other UID cannot write to it.
-[ "$(id -u)" = 1000 ] || fail "running as UID $(id -u), expected 1000 (devuser)"
+# dev-entrypoint runs the command as devuser on a normal Docker host, and as root
+# under rootless Docker, where root is the host user who owns the mounted files
+# ("User inside containers" in CLAUDE.md).
+read -r inside outside count </proc/self/uid_map
+if [ "$inside $outside $count" = "0 0 4294967295" ]; then expect=1000; else expect=0; fi
+[ "$(id -u)" = "$expect" ] || fail "running as UID $(id -u), expected $expect"
+[ "$HOME" = /home/devuser ] || fail "HOME is $HOME, expected /home/devuser"
 
 # Every tool the Dockerfile installs is on PATH.
 for tool in perl fc-cache gpg wget git python3 pdftoppm pdftocairo pdfinfo pdftotext; do

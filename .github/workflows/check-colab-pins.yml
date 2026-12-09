@@ -1,0 +1,37 @@
+name: Check Colab pins
+
+on:
+  pull_request:
+    paths:
+      - "py-dsml/colab-pins.py"
+      - "py-dsml/colab-constraints.txt"
+      - ".github/workflows/check-colab-pins.yml"
+  push:
+    branches: [main]
+    paths:
+      - "py-dsml/colab-pins.py"
+      - "py-dsml/colab-constraints.txt"
+      - ".github/workflows/check-colab-pins.yml"
+  # py-dsml follows Colab's default runtime, which Google changes with no commit
+  # here (googlecolab/backend-info records each change). A weekly run flags the
+  # pins once Colab has moved on. GitHub emails a scheduled run's failure to
+  # whoever last edited this cron line.
+  schedule:
+    - cron: "23 7 * * 2"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  colab-pins:
+    # Separate from Checks on purpose: it reads GitHub and PyPI, so an outage or
+    # a Colab update would otherwise fail every pull request.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: py-dsml/colab-constraints.txt matches Colab's default runtime
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: python3 -I py-dsml/colab-pins.py check

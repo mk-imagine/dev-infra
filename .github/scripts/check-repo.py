@@ -34,6 +34,12 @@ MATRIX_RUNNER = re.compile(r"^\$\{\{\s*matrix\.runner\s*\}\}$")
 # it, and CLAUDE.md requires the two copies to stay identical.
 LABEL_COPIES = [("py-sci-jupyter-torch-latex", "py-sci-psy")]
 
+# Images that start as root and step down at run time each keep an identical
+# copy of dev-entrypoint ("User inside containers" in CLAUDE.md).
+DEV_ENTRYPOINT = "dev-entrypoint"
+USER_LINE = re.compile(r"^USER\s+(\S+)", re.M)
+RUNS_DEV_ENTRYPOINT = re.compile(r'^ENTRYPOINT\s+\["/usr/local/bin/dev-entrypoint"', re.M)
+
 FROM_OWN = re.compile(r"^FROM\s+" + re.escape(REGISTRY) + r"([\w.-]+):", re.M)
 LABEL = re.compile(r"^LABEL devcontainer\.metadata='(.*)'\s*$", re.M)
 # A cache scope is the image's name, then its platform: a ${{ matrix.platform }}
@@ -181,6 +187,37 @@ def check_label_copies():
             problem(f"{copy}/Dockerfile", f"devcontainer.metadata label differs from {original}'s, which it must copy exactly")
 
 
+def check_runtime_user(images):
+    roots = [image for image in images if pathlib.Path(image, DEV_ENTRYPOINT).is_file()]
+    for image in roots[1:]:
+        if pathlib.Path(image, DEV_ENTRYPOINT).read_bytes() != pathlib.Path(roots[0], DEV_ENTRYPOINT).read_bytes():
+            problem(f"{image}/{DEV_ENTRYPOINT}", f"differs from {roots[0]}/{DEV_ENTRYPOINT}; every copy must be identical")
+    parents = {}
+    for image in images:
+        found = FROM_OWN.findall(pathlib.Path(image, "Dockerfile").read_text())
+        if found:
+            parents[image] = found[0]
+
+    def root_of(image):
+        seen = set()
+        while image not in roots and image in parents and image not in seen:
+            seen.add(image)
+            image = parents[image]
+        return image if image in roots else None
+
+    for image in images:
+        root = root_of(image)
+        if root is None:
+            continue
+        text = pathlib.Path(image, "Dockerfile").read_text()
+        users = USER_LINE.findall(text)
+        if users and users[-1] != "root":
+            problem(f"{image}/Dockerfile", f"ends as USER {users[-1]}; images under {root}'s {DEV_ENTRYPOINT} must end as root, "
+                                           "which steps down at run time")
+        if image in roots and not RUNS_DEV_ENTRYPOINT.search(text):
+            problem(f"{image}/Dockerfile", f"has {DEV_ENTRYPOINT} but no ENTRYPOINT that runs /usr/local/bin/{DEV_ENTRYPOINT}")
+
+
 def check_apt_lists():
     for path in sorted(pathlib.Path(".").glob("*/apt-packages.txt")):
         for number, text in enumerate(path.read_text().splitlines(), 1):
@@ -208,6 +245,7 @@ def main():
             check_workflow(image, workflows[image], wf)
     check_cascade(images, workflows, parsed)
     check_label_copies()
+    check_runtime_user(images)
     check_apt_lists()
 
     in_actions = os.environ.get("GITHUB_ACTIONS") == "true"

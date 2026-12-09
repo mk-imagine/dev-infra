@@ -13,4 +13,12 @@ RUN useradd -m -u 1000 devuser
 COPY requirements.txt /tmp/
 RUN pip install --no-cache-dir -r /tmp/requirements.txt
 
-USER devuser
+# Start as root: dev-entrypoint steps down to devuser on a normal Docker host
+# and stays root under rootless Docker, where root is the host user who owns
+# the mounted files ("User inside containers" in CLAUDE.md).
+COPY --chmod=755 dev-entrypoint /usr/local/bin/dev-entrypoint
+ENV HOME=/home/devuser
+USER root
+ENTRYPOINT ["/usr/local/bin/dev-entrypoint"]
+# Setting ENTRYPOINT clears the CMD inherited from the base image.
+CMD ["python3"]
