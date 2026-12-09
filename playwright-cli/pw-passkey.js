@@ -28,6 +28,18 @@
 // The page can call these too; that gains it nothing. It can answer only its
 // own request, and KeePassXC signs only for the origin the helper reads from
 // the browser.
+//
+// The top page is also told there is a user-verifying platform authenticator
+// (isUserVerifyingPlatformAuthenticatorAvailable() and getClientCapabilities()),
+// which is what KeePassXC acts as: it holds the passkeys and verifies the user
+// by unlocking. Headless Chromium reports none, and sites that offer passkeys
+// only when the device has one (Duo's "Use device verification") then fall back
+// to phone pushes. Sites that see one may offer to enroll a passkey, and a
+// request to create one (navigator.credentials.create with publicKey) never
+// settles here either. KeePassXC is not asked to make one, so the request is
+// refused at once with NotAllowedError, as a dismissed dialog would refuse it.
+// Conditional (passkey upgrade) creation goes to Chromium, which refuses it at
+// once itself.
 (() => {
   'use strict';
   if (typeof CredentialsContainer === 'undefined' || window !== window.top)
@@ -53,6 +65,26 @@
   };
   const notAllowed = message => new DOMException(message, 'NotAllowedError');
   const TIMED_OUT = 'The operation either timed out or was not allowed. See: https://www.w3.org/TR/webauthn-2/#sctn-privacy-considerations-client.';
+
+  if (typeof PublicKeyCredential !== 'undefined') {
+    PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable =
+      function isUserVerifyingPlatformAuthenticatorAvailable() { return Promise.resolve(true); };
+    const capabilities = PublicKeyCredential.getClientCapabilities;
+    if (typeof capabilities === 'function')
+      PublicKeyCredential.getClientCapabilities = function getClientCapabilities() {
+        return capabilities.apply(this, arguments).then(c =>
+          ({ ...c, userVerifyingPlatformAuthenticator: true, passkeyPlatformAuthenticator: true }));
+      };
+  }
+
+  const originalCreate = CredentialsContainer.prototype.create;
+  CredentialsContainer.prototype.create = function create(options) {
+    if (!options || !options.publicKey || options.mediation === 'conditional')
+      return originalCreate.apply(this, arguments);
+    if (options.signal && options.signal.aborted)
+      return Promise.reject(options.signal.reason);
+    return Promise.reject(notAllowed(TIMED_OUT));
+  };
 
   CredentialsContainer.prototype.get = function get(options) {
     const pk = options && options.publicKey;

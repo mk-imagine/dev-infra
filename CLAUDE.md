@@ -297,6 +297,18 @@ What `playwright-cli` promises the shim, all checked by its smoke test:
   from frames, and requests whose rpId is not the page's domain go to Chromium
   unchanged. `answer()` takes only an answer whose clientDataJSON names the
   held challenge and origin.
+- **The top page sees a platform authenticator.** `pw-passkey.js` makes
+  `PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable()` true
+  and adds `userVerifyingPlatformAuthenticator` and `passkeyPlatformAuthenticator`
+  to `getClientCapabilities()`: KeePassXC holds the passkeys and verifies the
+  user by unlocking. Headless Chromium reports none, and sites that offer a
+  passkey only on such a device (Duo's "Use device verification") fall back to
+  phone pushes. A site that sees one may offer to enroll a passkey, and
+  `navigator.credentials.create` with `publicKey` never settles here either, so
+  it is refused at once with `NotAllowedError`, as a dismissed dialog would;
+  nothing creates passkeys. Conditional (passkey upgrade) creation goes to
+  Chromium, which refuses it at once itself. Frames keep Chromium's answers,
+  since their requests are not held.
 - **`pw-exec passkey-answer`** runs `pw-passkey-answer`, which hands the answer
   on stdin to the page the way `fill-secret` fills a password: in-process, off
   every command line, redacted from output. It exits 0 only if the page took
