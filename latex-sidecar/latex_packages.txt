@@ -63,6 +63,11 @@ cm                      # Computer Modern — TeX's default font family
 ec                      # European Computer Modern (adds accented characters)
 lm                      # Latin Modern — scalable successor to Computer Modern
 lm-math                 # Latin Modern Math OpenType font
+cm-super                # Type 1 outlines of the T1 and TS1 (text companion)
+                        #   Computer Modern fonts. Without it pdfLaTeX draws any
+                        #   T1 text, and TS1 symbols such as \textdegree or
+                        #   \texttimes, as bitmap fonts made by METAFONT, which
+                        #   look blurred on screen. TinyTeX leaves it out.
 amsfonts                # AMS fonts (Euler, blackboard bold, extra symbols)
 psnfss                  # PostScript font support (Helvetica, Times, etc.)
 doublestroke            # Double-struck / blackboard bold font (ℝ, ℤ, etc.)
@@ -82,7 +87,7 @@ modes                   # Metafont mode definitions for different output devices
 # -----------------------------------------------------------------------------
 amsmath                 # AMS math environments (align, gather, equation, etc.)
 amscls                  # AMS document classes and amsthm theorem environments
-cancel                  # Strike-through / cancel notation in math (psy772)
+cancel                  # Strike-through / cancel notation in math (R Markdown course notes)
 unicode-math            # OpenType math fonts in XeTeX/LuaTeX
 lualatex-math           # Math mode fixes and enhancements for LuaLaTeX
 
