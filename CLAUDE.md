@@ -134,7 +134,7 @@ A package CRAN has archived cannot go in `r-packages.txt`: `install.R` will not 
 
 **Python images**: Add to `requirements.txt` in the relevant image directory. `#` comments are supported (pip strips them); the existing files use them for per-package rationale.
 
-**LaTeX (latex-sidecar)**: Add to `latex-sidecar/latex_packages.txt`. Comments, blank lines, and `.universal-darwin` entries are stripped at build time by the Dockerfile before passing to `tlmgr install`.
+**LaTeX (latex-sidecar)**: Add to `latex-sidecar/latex_packages.txt`. Comments, blank lines, and `.universal-darwin` entries are stripped at build time by the Dockerfile before passing to `tlmgr install`. Name every package a consumer's documents load, including ones a listed package loads itself: TeX Live declares no such dependencies (`tcolorbox` needs `environ`, `trimspaces` and `tikzfill` listed too), and a repository that mounts the TeX read-only cannot install what is missing.
 Packages only the CV repository needs go in `latex-cv/latex_packages.txt`, same format.
 
 > **A package split off upstream must be listed by name.** `tlmgr update --all`
@@ -426,9 +426,18 @@ exists.
 
 ## LaTeX sidecar design
 
-TinyTeX is baked into the image at `/opt/staging/TinyTeX` during build. The entrypoint copies it to the mounted volume (`/opt/TinyTeX`) on first run, then creates a `bin/current` symlink pointing at the arch-specific binary dir, and `chown`s the volume to UID 1000. The copy is idempotent — skipped if `/opt/TinyTeX/bin` already exists, which also means **a sidecar rebuild does not update an already-populated volume**; delete the volume and re-run to pick up new packages.
+TinyTeX is baked into the image at `/opt/staging/TinyTeX` during build, ready to use as it stands: the build makes the `bin/current` symlink to the arch-specific binary dir, and deletes TinyTeX's `TEXMFVAR = $TEXMFSYSVAR` so caches and generated fonts go to `~/.texlive<year>/texmf-var` wherever the tree is read-only. The entrypoint copies the tree to the mounted volume (`/opt/TinyTeX`) on first run, checks that `bin/current` resolves, and `chown`s the volume to UID 1000. The copy is idempotent — skipped if `/opt/TinyTeX/bin` already exists, which also means **a sidecar rebuild does not update an already-populated volume**; delete the volume and re-run to pick up new packages.
 
 Consuming devcontainers must mount `latex-shared` at `/opt/TinyTeX` and prepend `/opt/TinyTeX/bin/current` to `PATH`. Do not call `tinytex::install_tinytex()` or install system `texlive` in consuming images.
+
+**Or read-only from a pinned image.** A repository can pin the sidecar by digest
+and mount `opt/staging/TinyTeX` from it at `/opt/TinyTeX` (`--mount
+type=image,...,image-subpath=opt/staging/TinyTeX`; README, "Read-only from a
+pinned image"). Nothing can be installed into that tree, so
+`latex_packages.txt` must cover every document those repositories build. The
+smoke test runs twice in CI, once per way (`SMOKE_TEX=mount` for this one), and
+LuaLaTeX is its check that nothing writes into the tree. Docker does not pull a
+mounted image; pull it first.
 
 **`latex-cv` is the deliberate exception**, the one image with TeX baked in. A
 volume keeps the revisions it was filled with, so a laptop's and a CI runner's

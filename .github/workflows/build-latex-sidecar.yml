@@ -107,6 +107,15 @@ jobs:
             -v "$GITHUB_WORKSPACE/latex-sidecar/smoke-test.sh:/smoke-test.sh:ro" \
             smoke-test:local /smoke-test.sh
 
+      # The same test with the staging tree mounted read-only from the image,
+      # the way repositories that pin the sidecar by digest get their TeX.
+      - name: Smoke test, TeX mounted from the image
+        run: |
+          docker run --rm --entrypoint /bin/sh -e SMOKE_TEX=mount \
+            --mount type=image,source=smoke-test:local,target=/opt/TinyTeX,image-subpath=opt/staging/TinyTeX \
+            -v "$GITHUB_WORKSPACE/latex-sidecar/smoke-test.sh:/smoke-test.sh:ro" \
+            smoke-test:local /smoke-test.sh
+
       # Rebuilds from this runner's builder cache, so every layer pushed is a
       # layer that was just tested; the step only exports and uploads.
       - name: Push by digest

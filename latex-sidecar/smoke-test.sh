@@ -1,22 +1,36 @@
 #!/bin/sh
-# Smoke test for latex-sidecar. CI runs it inside the freshly built image, before
-# anything is published:
+# Smoke test for latex-sidecar. CI runs it twice inside the freshly built image,
+# before anything is published, once per way consumers get TeX:
 #
+#   # 1. The latex-shared volume, filled by the entrypoint.
 #   docker run --rm --entrypoint /bin/sh \
 #     -v "$PWD/latex-sidecar/smoke-test.sh:/smoke-test.sh:ro" <image> /smoke-test.sh
 #
-# It runs as root, against the anonymous volume Docker creates for the
+#   # 2. The staging tree mounted read-only from the image, as repositories
+#   #    that pin the sidecar by digest mount it.
+#   docker run --rm --entrypoint /bin/sh -e SMOKE_TEX=mount \
+#     --mount type=image,source=<image>,target=/opt/TinyTeX,image-subpath=opt/staging/TinyTeX \
+#     -v "$PWD/latex-sidecar/smoke-test.sh:/smoke-test.sh:ro" <image> /smoke-test.sh
+#
+# The first runs as root against the anonymous volume Docker creates for the
 # Dockerfile's VOLUME /opt/TinyTeX -- the same empty volume a consumer's first
-# run sees -- and compiles one document per way consumers use TeX.
+# run sees. Both compile one document per way consumers use TeX.
 set -eu
 
 fail() { echo "FAIL: $*" >&2; exit 1; }
 
-# Populate the volume exactly as a consumer's initializeCommand does.
-/usr/local/bin/entrypoint.sh >/dev/null || fail "entrypoint.sh failed"
-[ -x /opt/TinyTeX/bin/current/latexmk ] || fail "bin/current does not resolve to TinyTeX's binaries"
-owner=$(stat -c %u /opt/TinyTeX)
-[ "$owner" = 1000 ] || fail "volume owned by UID $owner, expected 1000"
+if [ "${SMOKE_TEX:-volume}" = mount ]; then
+  [ -x /opt/TinyTeX/bin/current/latexmk ] || fail "bin/current does not resolve to TinyTeX's binaries in the mounted tree"
+  if touch /opt/TinyTeX/.write-test 2>/dev/null; then
+    fail "/opt/TinyTeX is writable; expected the read-only image mount"
+  fi
+else
+  # Populate the volume exactly as a consumer's initializeCommand does.
+  /usr/local/bin/entrypoint.sh >/dev/null || fail "entrypoint.sh failed"
+  [ -x /opt/TinyTeX/bin/current/latexmk ] || fail "bin/current does not resolve to TinyTeX's binaries"
+  owner=$(stat -c %u /opt/TinyTeX)
+  [ "$owner" = 1000 ] || fail "volume owned by UID $owner, expected 1000"
+fi
 
 export PATH="/opt/TinyTeX/bin/current:$PATH"
 
@@ -57,6 +71,43 @@ TEX
 build -xelatex xetex.tex "XeLaTeX could not build a fontspec document"
 [ -s xetex.pdf ] || fail "no PDF from XeLaTeX"
 
+# biblatex with biber, its default backend; latexmk runs biber by itself.
+cat > refs.bib <<'BIB'
+@article{knuth1984,
+  author  = {Knuth, Donald E.},
+  title   = {Literate Programming},
+  journal = {The Computer Journal},
+  year    = {1984},
+  volume  = {27},
+  number  = {2},
+  pages   = {97--111}
+}
+BIB
+cat > biblatex.tex <<'TEX'
+\documentclass{article}
+\usepackage{biblatex}
+\addbibresource{refs.bib}
+\begin{document}
+A citation \cite{knuth1984}.
+\printbibliography
+\end{document}
+TEX
+build -pdf biblatex.tex "pdfLaTeX could not build a biblatex document with biber"
+grep -q 'Literate Programming' biblatex.bbl || fail "biber did not write the bibliography"
+
+# LuaLaTeX with fontspec. luaotfload writes its font database to the first
+# writable directory in TEXMFCACHE, so on the read-only mount this fails unless
+# TEXMFVAR is outside the tree (see the Dockerfile).
+cat > luatex.tex <<'TEX'
+\documentclass{article}
+\usepackage{fontspec}
+\begin{document}
+fontspec under LuaLaTeX.
+\end{document}
+TEX
+build -lualatex luatex.tex "LuaLaTeX could not build a fontspec document"
+[ -s luatex.pdf ] || fail "no PDF from LuaLaTeX"
+
 # py-manim's path: its default template, compiled to DVI and converted with
 # dvisvgm --no-fonts, which is exactly what manim's Tex/MathTex runs.
 cat > manim.tex <<'TEX'
@@ -73,4 +124,4 @@ latex -interaction=nonstopmode -halt-on-error manim.tex >manim.log 2>&1 \
 dvisvgm --no-fonts manim.dvi -o manim.svg >/dev/null 2>&1 || fail "dvisvgm could not convert the DVI"
 grep -q '<svg' manim.svg || fail "dvisvgm did not produce an SVG"
 
-echo "ok: latex-sidecar"
+echo "ok: latex-sidecar (${SMOKE_TEX:-volume})"
