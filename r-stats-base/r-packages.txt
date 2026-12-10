@@ -13,6 +13,10 @@ rmarkdown       # R Markdown document rendering
 knitr           # dynamic report generation and code chunk engine
 formatR         # tidy and reformat R source code
 
+# Statistics
+rcompanion      # summaries and tests for program evaluation (pseudo-R-squared, nonparametric post-hoc tests)
+languageR       # data sets and functions from Baayen's "Analyzing Linguistic Data" (mixed-model examples)
+
 # Machine learning
 caret           # classification and regression training framework
 
