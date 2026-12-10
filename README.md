@@ -35,7 +35,7 @@ Each image's full dependency list, including packages inherited from parent imag
 
 #### `latex-sidecar`
 
-> Standalone init container (Debian 12 slim). Populates the `latex-shared` volume with TinyTeX.
+> Standalone init container (Debian 12 slim). Populates the `latex-shared` volume with TinyTeX, or lends it read-only to a repository that pins the image by digest ([Read-only from a pinned image](#read-only-from-a-pinned-image)).
 
 **System packages:** wget, perl, ca-certificates, xz-utils, gnupg, libfontconfig1, fontconfig
 
@@ -49,8 +49,8 @@ Each image's full dependency list, including packages inherited from parent imag
 | Fonts | cm, ec, lm, lm-math, amsfonts, psnfss, doublestroke, inconsolata, helvetic, times, symbol, zapfding, fontspec, latex-fonts, glyphlist, modes |
 | Math | amsmath, amscls, cancel, unicode-math, lualatex-math |
 | Graphics | graphics, graphics-cfg, graphics-def, xcolor |
-| Typesetting/Layout | geometry, booktabs, float, listings, fancyvrb, framed, setspace, mdwtools, enumitem, textpos |
-| Bibliography | bibtex, natbib |
+| Typesetting/Layout | geometry, booktabs, float, listings, fancyvrb, framed, setspace, mdwtools, enumitem, textpos, titlesec, fancyhdr, parskip, ragged2e, pdflscape, tcolorbox, environ, trimspaces, tikzfill |
+| Bibliography | bibtex, natbib, biblatex, biber |
 | PDF/Hyperlinks | hyperref, nameref, bookmark, hycolor, pdfescape, gettitlestring, rerunfilecheck |
 | Programming Utilities | etoolbox, etexcmds, ltxcmds, letltxmacro, iftex, infwarerr, filehook, kvoptions, kvsetkeys, kvdefinekeys, xkeyval, intcalc, bigintcalc, refcount, uniquecounter, stringenc, atbegshi, atveryend, auxhook, firstaid, ctablestack, bitset, pdftexcmds |
 | Unicode/Language | babel, babel-english, hyph-utf8, hyphen-base, dehyph, unicode-data, euenc, xunicode, tipa, selnolig |
@@ -88,7 +88,7 @@ Each image's full dependency list, including packages inherited from parent imag
 > freshly populated volumes are current. Recover a drifted volume in place with
 > `tlmgr update --self`, or delete it and re-run the sidecar to repopulate.
 
-> **No baked TeX.** TinyTeX lives entirely in the `latex-shared` volume — do not `apt install texlive` here. Projects needing packages beyond the sidecar's list install them on demand with `tlmgr install <pkg>` (into the mounted volume).
+> **No baked TeX.** TinyTeX lives entirely in the `latex-shared` volume — do not `apt install texlive` here. Projects needing packages beyond the sidecar's list install them on demand with `tlmgr install <pkg>` (into the mounted volume). A repository that mounts the TeX read-only from the image cannot; the package goes in the sidecar's list instead.
 
 ---
 
@@ -549,9 +549,31 @@ The init container is idempotent — safe to re-run if the volume is already pop
 | Repopulate after deletion | Same as above |
 | Update every TeX package (images and this volume) | `scripts/update-latex.sh` |
 | Move the volume to a new TeX Live year | `scripts/update-latex.sh --recreate-volume` |
-| Install a package | `tlmgr install <pkg>` from any running container |
+| Install a package | `tlmgr install <pkg>` from any running container (volume only; see below) |
 | List installed packages | `tlmgr list --only-installed` |
 | Inspect volume | `docker volume inspect latex-shared` |
+
+### Read-only from a pinned image
+
+A repository can instead pin the sidecar by digest and mount its TeX straight
+from the image, read-only: nothing to fill, and nothing that drifts from what
+CI runs.
+
+```jsonc
+"mounts": [
+  "type=image,source=ghcr.io/mk-imagine/latex-sidecar@sha256:<digest>,target=/opt/TinyTeX,image-subpath=opt/staging/TinyTeX"
+],
+"remoteEnv": { "PATH": "/opt/TinyTeX/bin/current:${containerEnv:PATH}" }
+```
+
+- Docker pulls the image a container runs, not one it mounts: until
+  `docker pull <ref>` has run, `docker run` fails with "No such image".
+- `tlmgr install` cannot write to the tree, so `latex_packages.txt` must name
+  every package such a repository's documents load.
+- Caches and generated fonts go to `~/.texlive<year>/texmf-var` in the
+  container's home.
+- Rootless Docker 29.1.3 (Ubuntu 26.04's `docker.io`) failed to mount a digest
+  reference ("file name too long"); Docker's own 29.10.1 mounts it.
 
 ### Updating LaTeX
 

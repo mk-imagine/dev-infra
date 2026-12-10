@@ -4,6 +4,11 @@
 # Comments and blank lines are stripped at install time by the Dockerfile.
 # Architecture-specific packages (e.g. .aarch64-linux) are auto-resolved
 # by tlmgr and do not need to be listed here.
+#
+# This list must cover every document in the repositories that use this TeX.
+# Repositories that mount the sidecar read-only from a pinned image cannot
+# install a missing package with tlmgr, so a document that needs one fails
+# until the package is listed here and the pin moves to the rebuilt image.
 # =============================================================================
 
 
@@ -104,6 +109,18 @@ setspace                # Line spacing control (\doublespacing, etc.)
 mdwtools                # Mark Wooding's tools: mdwlist, mdwtab, etc.
 enumitem                # Customizable list environments (spacing, labels, resume)
 textpos                 # Absolute positioning of text blocks on the page
+titlesec                # Section heading styles (course handouts)
+fancyhdr                # Page headers and footers (course handouts)
+parskip                 # Paragraph spacing instead of indents (course handouts)
+ragged2e                # Ragged-right text that still hyphenates (course handouts)
+pdflscape               # Landscape pages in a portrait PDF (course handouts)
+tcolorbox               # Colored and framed boxes (course handouts). It loads
+                        #   the three below, and TeX Live declares none of them
+                        #   as its dependencies, so each fails on its own
+                        #   "File `....sty' not found" unless it is listed:
+environ                 #   environment bodies as macro arguments (tcolorbox)
+trimspaces              #   space trimming (environ)
+tikzfill                #   TikZ image and pattern fills (tcolorbox's skins library)
 
 
 # -----------------------------------------------------------------------------
@@ -111,6 +128,10 @@ textpos                 # Absolute positioning of text blocks on the page
 # -----------------------------------------------------------------------------
 bibtex                  # BibTeX bibliography processor
 natbib                  # Flexible citation commands for author-year and numeric styles
+biblatex                # Bibliographies with \addbibresource and \printbibliography
+                        #   (beamer decks with a bibliography)
+biber                   # biblatex's default backend; tlmgr installs the binary
+                        #   for the build's architecture (both ship)
 
 
 # -----------------------------------------------------------------------------
