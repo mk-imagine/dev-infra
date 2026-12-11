@@ -46,7 +46,7 @@ Each image's full dependency list, including packages inherited from parent imag
 | TeX/LaTeX Core | tex, latex, latex-bin, plain, etex, kpathsea, tex-ini-files, latexconfig, texlive.infra, texlive-scripts, texlive-scripts-extra, metafont, mfware, knuth-lib, latexmk, tools |
 | LaTeX3 | l3kernel, l3packages |
 | PDF/Output Drivers | pdftex, dvipdfmx, dvips, epstopdf, epstopdf-pkg, extractbb |
-| Fonts | cm, ec, lm, lm-math, amsfonts, psnfss, doublestroke, inconsolata, helvetic, times, symbol, zapfding, fontspec, latex-fonts, glyphlist, modes |
+| Fonts | cm, ec, lm, lm-math, cm-super, amsfonts, psnfss, doublestroke, inconsolata, helvetic, times, symbol, zapfding, fontspec, latex-fonts, glyphlist, modes |
 | Math | amsmath, amscls, cancel, unicode-math, lualatex-math |
 | Graphics | graphics, graphics-cfg, graphics-def, xcolor |
 | Typesetting/Layout | geometry, booktabs, float, listings, fancyvrb, framed, setspace, mdwtools, enumitem, textpos, titlesec, fancyhdr, parskip, ragged2e, pdflscape, tcolorbox, environ, trimspaces, tikzfill |
@@ -525,7 +525,7 @@ LaTeX installations (TinyTeX/TeX Live) are 500MB+. Instead of duplicating them i
                          mounted at /opt/TinyTeX
                 ┌──────────┬──────────┬──────────┐
            ┌────▼───┐ ┌────▼───┐ ┌───▼────┐ ┌───▼──────┐
-           │ psy772 │ │ psy771 │ │  Manim │ │ Jupyter  │
+           │ course │ │ course │ │  Manim │ │ Jupyter  │
            │   R    │ │   R    │ │ Python │ │  Python  │
            └────────┘ └────────┘ └────────┘ └──────────┘
 ```

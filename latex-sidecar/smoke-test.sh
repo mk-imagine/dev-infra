@@ -71,6 +71,21 @@ TEX
 build -xelatex xetex.tex "XeLaTeX could not build a fontspec document"
 [ -s xetex.pdf ] || fail "no PDF from XeLaTeX"
 
+# Outline fonts for T1 text and TS1 symbols (cm-super). A bitmap fallback
+# still builds, so the check reads the font list pdfTeX writes at the end of
+# its log: a bitmap font appears there as <name>.<dpi>pk.
+cat > fonts.tex <<'TEX'
+\documentclass{article}
+\usepackage[T1]{fontenc}
+\begin{document}
+Caf\'e at 25\textdegree{}, $3$\texttimes{}$4$.
+\end{document}
+TEX
+build -pdf fonts.tex "pdfLaTeX could not build a T1 and TS1 document"
+if grep -q -E '[0-9]+pk>' fonts.log; then
+  fail "pdfLaTeX embedded bitmap fonts for T1/TS1 text: $(grep -o -E '[a-z0-9]+\.[0-9]+pk' fonts.log | sort -u | tr '\n' ' ')"
+fi
+
 # biblatex with biber, its default backend; latexmk runs biber by itself.
 cat > refs.bib <<'BIB'
 @article{knuth1984,

@@ -3,7 +3,7 @@
 Psychology-research image: the numpy/pandas modelling stack plus plotly figures
 that end up in LaTeX documents. `ghcr.io/mk-imagine/py-sci-psy`.
 
-Consumer: `school/psy-research`.
+Consumer: a private research repository.
 
 ## What's in it
 
