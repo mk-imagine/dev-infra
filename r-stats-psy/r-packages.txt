@@ -13,3 +13,29 @@ mvoutlier       # multivariate outlier detection
 interactions    # probing interactions in multiple regression
 candisc         # canonical correlation (cancor, redundancy) and canonical discriminant analysis
 corpcor         # shrinkage estimation of covariance and (partial) correlation matrices
+Hmisc           # Harrell's miscellany: rcorr() correlation matrices with p-values, describe()
+SHT             # multivariate hypothesis tests (one- and two-sample mean vectors, covariances)
+factoextra      # extract and plot PCA and clustering results
+
+# R Markdown
+styler          # formats chunk code for knitr's tidy = "styler"
+
+# Regression and mixed models
+lmerTest        # p-values for lme4 mixed models (Satterthwaite and Kenward-Roger df)
+influence.ME    # influential cases in mixed-effects models (Cook's distance, DFBETAS)
+HLMdiag         # residual and influence diagnostics for multilevel models
+multilevel      # multilevel helpers: within-group agreement, ICCs
+effects         # effect displays for linear, generalized linear and mixed models
+rockchalk       # regression presentation: simple slopes, mean-centering, plotPlane()
+scatterplot3d   # 3D scatter plots and regression planes
+glmnet          # lasso and elastic-net regularized regression
+VGAM            # vector generalized linear and additive models (multinomial, ordinal)
+pls             # partial least squares and principal component regression
+
+# Mediation, structural equation and latent class models
+mediation       # causal mediation analysis
+MBESS           # effect sizes, confidence intervals and reliability (pulls in OpenMx)
+lavaan          # structural equation models, CFA and path analysis
+semPlot         # path diagrams of lavaan and other SEM fits
+lavaanPlot      # path diagrams of lavaan fits through DiagrammeR
+glca            # latent class analysis, including multiple-group models

@@ -29,7 +29,10 @@ tmp=$(mktemp -d)
 cat > "$tmp/check.R" <<'R'
 pkgs <- c("psych", "emmeans", "car", "effectsize", "heplots", "ppcor",
           "lm.beta", "agricolae", "mvoutlier", "interactions", "candisc",
-          "corpcor", "Routliers")
+          "corpcor", "Routliers", "Hmisc", "SHT", "factoextra", "lmerTest",
+          "influence.ME", "HLMdiag", "multilevel", "effects", "rockchalk",
+          "scatterplot3d", "glmnet", "VGAM", "pls", "mediation", "MBESS",
+          "lavaan", "semPlot", "lavaanPlot", "glca", "DiscriMiner", "styler")
 for (p in pkgs) suppressPackageStartupMessages(library(p, character.only = TRUE))
 
 # The core workflow runs: a model, its marginal means, a type-II ANOVA, and a
@@ -49,6 +52,14 @@ stopifnot(length(candisc::cancor(Rohwer[, 3:5], Rohwer[, 6:10])$cancor) == 3)
 mcd <- Routliers::outliers_mcd(mtcars[, c("mpg", "hp", "wt")], h = 0.75, alpha = 0.001)
 stopifnot(length(mcd$dist_from_center) == nrow(mtcars))
 stopifnot(corpcor::is.positive.definite(corpcor::cor.shrink(mtcars, verbose = FALSE)))
+# The compiled model fitters run, not just load: lmerTest adds Satterthwaite
+# p-values to an lme4 fit, and lavaan fits the three-factor CFA from its own
+# documentation.
+fit <- lmerTest::lmer(Reaction ~ Days + (Days | Subject), data = lme4::sleepstudy)
+stopifnot("Pr(>|t|)" %in% colnames(coef(summary(fit))))
+cfa <- lavaan::cfa("visual =~ x1 + x2 + x3; textual =~ x4 + x5 + x6; speed =~ x7 + x8 + x9",
+                   data = lavaan::HolzingerSwineford1939)
+stopifnot(lavaan::lavInspect(cfa, "converged"))
 R
 Rscript "$tmp/check.R" >"$tmp/check.log" 2>&1 || { tail -25 "$tmp/check.log" >&2; fail "the psychology stats stack does not work"; }
 
