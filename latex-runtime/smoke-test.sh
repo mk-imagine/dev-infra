@@ -32,9 +32,13 @@ if [ "$inside $outside $count" = "0 0 4294967295" ]; then expect=1000; else expe
 [ "$HOME" = /home/devuser ] || fail "HOME is $HOME, expected /home/devuser"
 
 # Every tool the Dockerfile installs is on PATH.
-for tool in perl fc-cache gpg wget git python3 pdftoppm pdftocairo pdfinfo pdftotext gs; do
+for tool in perl fc-cache gpg wget curl git python3 pdftoppm pdftocairo pdfinfo pdftotext gs; do
   command -v "$tool" >/dev/null 2>&1 || fail "$tool is not on PATH"
 done
+
+# Consuming dev containers fetch the global gitignore over HTTPS with curl
+# (README, "Global gitignore"). Checked without the network.
+curl -V | grep -q -w https || fail "curl lacks HTTPS support"
 
 # TinyTeX's binaries are found once the volume is mounted.
 case ":$PATH:" in
