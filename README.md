@@ -68,7 +68,7 @@ Each image's full dependency list, including packages inherited from parent imag
 
 > Standalone runtime image (Debian 12 slim). Minimal companion to `latex-distro`: the smallest base that **builds** LaTeX with `latex-distro`'s TeX mounted read-only at `/opt/TinyTeX` — `PATH` already points at `/opt/TinyTeX/bin/current`. Includes a `devuser` (UID 1000).
 
-**System packages (apt):** perl, libfontconfig1, fontconfig, gnupg, wget, ca-certificates, git, python3, poppler-utils, ghostscript
+**System packages (apt):** perl, libfontconfig1, fontconfig, gnupg, wget, curl, ca-certificates, git, python3, poppler-utils, ghostscript
 
 | Package | Why it's needed |
 |---------|-----------------|
@@ -77,6 +77,7 @@ Each image's full dependency list, including packages inherited from parent imag
 | fontconfig | font lookup for XeLaTeX and LuaLaTeX (`fc-cache`) |
 | gnupg | `tlmgr` verified downloads (`latex-cv` installs its own packages) |
 | wget, ca-certificates | `tlmgr` package downloads over HTTPS |
+| curl | the global gitignore download in a consuming dev container's `postCreateCommand` ([Global gitignore](#global-gitignore)); without it the command exits 127 and the rest are skipped |
 | git | devcontainer / source hygiene |
 | python3 | utility scripts (e.g. aux-file cleanup) |
 | poppler-utils | reading the built PDF back: `pdftoppm`/`pdftocairo` render pages to PNG, `pdfinfo` reports page count and size, `pdftotext` makes the text greppable. LaTeX exits 0 on plenty of visually broken output, and TinyTeX ships nothing that can inspect a PDF. |
@@ -94,7 +95,7 @@ Each image's full dependency list, including packages inherited from parent imag
 
 **Inherited from `latex-distro`:** TinyTeX and every package in its list (above), as of the `latex-distro` build it copied. Only `tlmgr` itself is updated here; package updates come from `latex-distro` (see *Updating LaTeX*).
 
-**Inherited from `latex-runtime`:** perl, libfontconfig1, fontconfig, gnupg, wget, ca-certificates, git, python3, poppler-utils, ghostscript; `devuser` and `dev-entrypoint`
+**Inherited from `latex-runtime`:** perl, libfontconfig1, fontconfig, gnupg, wget, curl, ca-certificates, git, python3, poppler-utils, ghostscript; `devuser` and `dev-entrypoint`
 
 ---
 

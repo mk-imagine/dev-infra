@@ -19,6 +19,10 @@ ENV DEBIAN_FRONTEND=noninteractive
 #   gnupg           — tlmgr verified downloads
 #   wget            — tlmgr package downloader
 #   ca-certificates — HTTPS for tlmgr / CTAN
+#   curl            — the global gitignore download in a consuming dev
+#                     container's postCreateCommand (README, "Global
+#                     gitignore"). Without it that command exits 127, and Dev
+#                     Containers skips every lifecycle command after it.
 #   git             — devcontainer / source hygiene
 #   python3         — utility scripts (e.g. aux-file cleanup)
 #   poppler-utils   — inspecting the PDF that was just built. latexmk exits 0 on
@@ -43,6 +47,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
         fontconfig \
         gnupg \
         wget \
+        curl \
         ca-certificates \
         git \
         python3 \
