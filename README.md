@@ -45,7 +45,7 @@ Each image's full dependency list, including packages inherited from parent imag
 |----------|----------|
 | TeX/LaTeX Core | tex, latex, latex-bin, plain, etex, kpathsea, tex-ini-files, latexconfig, texlive.infra, texlive-scripts, texlive-scripts-extra, metafont, mfware, knuth-lib, latexmk, tools |
 | LaTeX3 | l3kernel, l3packages |
-| PDF/Output Drivers | pdftex, dvipdfmx, dvips, epstopdf, epstopdf-pkg, extractbb |
+| PDF/Output Drivers | pdftex, dvipdfmx, dvips, epstopdf, epstopdf-pkg, grfext, extractbb |
 | Fonts | cm, ec, lm, lm-math, cm-super, amsfonts, psnfss, doublestroke, inconsolata, helvetic, times, symbol, zapfding, fontspec, latex-fonts, glyphlist, modes |
 | Math | amsmath, amscls, cancel, unicode-math, lualatex-math |
 | Graphics | graphics, graphics-cfg, graphics-def, xcolor |
@@ -58,6 +58,8 @@ Each image's full dependency list, including packages inherited from parent imag
 | XeTeX | xetex, xetexconfig |
 | Presentations | beamer, pgf, translator, moloch, pgfopts |
 | Manim (`py-manim`) | standalone, preview, dvisvgm, babel-english |
+| APA style (7th edition) | apa7, biblatex-apa, csquotes, apacite, endfloat, threeparttable, scalerel, substr, txfonts, sttools, draftwatermark, caption |
+| MDPI journal class (`mdpi.cls`, which ships with MDPI's template) | lastpage, lineno, tabto-ltx, colortbl, soul, multirow, microtype, changepage, frankenstein, was, pbox, tocloft, marginnote, marginfix, enotez, translations, xstring, subfig, alphalph, ulem, wasysym, wasy, wasy-type1, mathcomp, bbm-macros, verse, cleveref, koma-script, newfloat, seqsplit, palatino, mathpazo |
 | Misc | url, lipsum |
 
 ---

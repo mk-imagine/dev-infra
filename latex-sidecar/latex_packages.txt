@@ -53,6 +53,12 @@ dvipdfmx                # DVI-to-PDF converter (used by XeTeX)
 dvips                   # DVI-to-PostScript converter
 epstopdf                # EPS-to-PDF command-line conversion utility
 epstopdf-pkg            # LaTeX package for on-the-fly EPS-to-PDF conversion
+grfext                  # Graphics file extensions. epstopdf-pkg loads it, but
+                        #   TeX Live declares only epstopdf as its dependency,
+                        #   so without this entry any \includegraphics of an
+                        #   .eps file stops at "File `grfext.sty' not found".
+                        #   Converting EPS also needs Ghostscript, which comes
+                        #   from the image that runs the build (latex-base).
 extractbb               # Extract bounding box info from graphics files
 
 
@@ -242,6 +248,99 @@ dvisvgm                 # DVI-to-SVG converter — manim's Tex path fails withou
 babel-english           # English language definitions; `babel` alone does not
                         # provide them and \usepackage[english]{babel} errors
                         # with "Unknown option 'english'"
+
+
+# -----------------------------------------------------------------------------
+# APA Style (7th edition)
+# -----------------------------------------------------------------------------
+# Both ways of typesetting APA references are covered: the apa7 class with
+# biblatex-apa and biber (apa7's default), and BibTeX with apacite (apa7's
+# natbib and apacite options, or any other class). apa7 loads a few packages
+# only if they are installed and quietly does without them; those are listed
+# too, so its output matches its design.
+apa7                    # APA 7th edition class: manuscript (man), student (stu),
+                        #   journal (jou) and document (doc) modes
+biblatex-apa            # APA references and citations for biblatex
+                        #   (style=apa), processed by biber
+csquotes                # Context-sensitive quotation marks. apa7's samples load
+                        #   it, and biblatex recommends it whenever babel is
+                        #   loaded
+apacite                 # APA references with BibTeX (\bibliographystyle{apacite});
+                        #   apa7 loads it under its natbib and apacite options.
+                        #   MDPI's class (below) carries a renamed copy that also
+                        #   reads this package's english.apc; checked: MDPI's
+                        #   pages come out identical with it installed
+endfloat                # apa7: moves figures and tables to the end of a
+                        #   manuscript, unless the floatsintext option is set
+threeparttable          # apa7: notes under tables
+scalerel                # apa7: sizes the ORCID icon
+substr                  # apa7's mask option (copies for masked review): counts
+                        #   the masked references
+txfonts                 # apa7 journal mode: Times text and math. Optional to
+                        #   apa7: without it, it falls back to the obsolete
+                        #   mathptm, and nothing fails
+sttools                 # flushend.sty: apa7 journal mode balances the two
+                        #   columns on the last page. Optional to apa7: without
+                        #   it the columns stay unbalanced, and nothing fails
+draftwatermark          # "DRAFT" watermark for apa7's draftfirst and draftall
+                        #   options (MDPI's class loads it only for retraction
+                        #   notices)
+caption                 # Caption layout; loaded by apa7 and by MDPI's class
+
+
+# -----------------------------------------------------------------------------
+# MDPI Journal Class (mdpi.cls)
+# -----------------------------------------------------------------------------
+# MDPI's LaTeX template ships its class and bibliography styles in a
+# Definitions/ folder that stays with the paper, so they are not listed here;
+# these are the CTAN packages that class loads. It runs under pdfLaTeX only.
+# Its title page includes an EPS logo, so it also needs grfext (above) and
+# Ghostscript in the image that runs the build.
+lastpage                # Last page number (LastPage) for page counts
+lineno                  # Line numbers on submitted manuscripts
+tabto-ltx               # tabto.sty: tab stops on the first page
+colortbl                # Colored table cells
+soul                    # Text highlighting (for language editing)
+multirow                # Table cells that span rows
+microtype               # Microtypography, and \textls letterspacing
+changepage              # adjustwidth environment for full-width figures and
+                        #   tables
+frankenstein            # attrib.sty, which mdpi.cls loads for equation tags,
+                        #   and moredefs.sty, which attrib loads
+was                     # upgreek.sty: upright Greek letters
+pbox                    # Boxes for author biographies
+tocloft                 # Table of contents and list formatting
+marginnote              # Notes in the first page's left column
+marginfix               # \clearmargin: moves the left column to the next page
+enotez                  # Endnotes
+translations            # enotez loads it, but TeX Live does not declare it as
+                        #   enotez's dependency
+xstring                 # String handling for the citation in the left column
+subfig                  # Subfigures
+alphalph                # Double-letter numbering (aa, ab, ...)
+ulem                    # Underlining (\uuline) in abstracts
+wasysym                 # wasysym symbols
+wasy                    # Fonts for wasysym (metrics and METAFONT sources);
+                        #   without them the build stops on a missing wasy10
+                        #   font metric
+wasy-type1              # Type 1 outlines of the wasy fonts. Without them
+                        #   pdfLaTeX draws wasysym's symbols (\smiley and the
+                        #   like) as bitmap fonts, and nothing fails
+mathcomp                # Text-companion symbols in math, such as per mille
+bbm-macros              # bbm.sty (blackboard bold \mathbbm), macros only: the
+                        #   bbm fonts exist only as METAFONT sources, so a
+                        #   document that used \mathbbm would need package bbm
+                        #   and get bitmap fonts; use \mathbb (amsfonts) instead
+verse                   # Verse (poetry) layout
+cleveref                # \cref cross-references
+koma-script             # scrextend.sty: footnote spacing
+newfloat                # Extra float types: listing, box, chart, scheme, graph
+seqsplit                # Splits long strings in table columns
+palatino                # Palatino text font (URW Palladio, Type 1); without it
+                        #   the build stops on a missing pplr8t font metric
+mathpazo                # Palatino math fonts for mathpazo.sty (which is in
+                        #   psnfss); tlmgr also installs fpl, its declared
+                        #   dependency (Palatino small caps, old-style figures)
 
 
 # -----------------------------------------------------------------------------
