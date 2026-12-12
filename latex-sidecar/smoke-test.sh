@@ -95,6 +95,96 @@ TEX
 build -pdf biblatex.tex "pdfLaTeX could not build a biblatex document with biber"
 grep -q 'Literate Programming' biblatex.bbl || fail "biber did not write the bibliography"
 
+# APA papers, first route: the apa7 class with biblatex-apa and biber. Journal
+# mode loads txfonts and flushend.sty only if they are installed and quietly
+# does without them, so the log is checked for both; the mask option loads
+# substr.
+cat > apa7-biblatex.tex <<'TEX'
+\documentclass[jou,mask]{apa7}
+\usepackage[american]{babel}
+\usepackage{csquotes}
+\usepackage[style=apa,backend=biber]{biblatex}
+\addbibresource{refs.bib}
+\title{Smoke Test}
+\authorsnames{A. Author}
+\authorsaffiliations{An Affiliation}
+\leftheader{Author}
+\abstract{An abstract.}
+\begin{document}
+\maketitle
+A citation \parencite{knuth1984}.
+\begin{table}[h]
+\caption{A Table}
+\begin{threeparttable}
+\begin{tabular}{ll}a & b\end{tabular}
+\begin{tablenotes}\item \textit{Note.} A note.\end{tablenotes}
+\end{threeparttable}
+\end{table}
+\printbibliography
+\end{document}
+TEX
+build -pdf apa7-biblatex.tex "pdfLaTeX could not build an apa7 document with biblatex-apa"
+grep -q 'Literate Programming' apa7-biblatex.bbl || fail "biber did not write the APA bibliography"
+grep -q 'apa7.cls: Using txfonts' apa7-biblatex.log || fail "apa7 journal mode fell back from txfonts"
+for sty in flushend substr; do
+  grep -q "/$sty.sty" apa7-biblatex.log || fail "apa7 did not load $sty.sty"
+done
+
+# APA papers, second route: BibTeX with apacite, which apa7's natbib option
+# loads. Manuscript mode loads endfloat; draftfirst loads draftwatermark.
+cat > apa7-apacite.tex <<'TEX'
+\documentclass[man,natbib,draftfirst]{apa7}
+\usepackage[american]{babel}
+\title{Smoke Test}
+\authorsnames{A. Author}
+\authorsaffiliations{An Affiliation}
+\leftheader{Author}
+\abstract{An abstract.}
+\begin{document}
+\maketitle
+A citation \citep{knuth1984}.
+\bibliography{refs}
+\end{document}
+TEX
+build -pdf apa7-apacite.tex "pdfLaTeX could not build an apa7 document with apacite"
+grep -q 'Literate Programming' apa7-apacite.bbl || fail "BibTeX did not write the apacite bibliography"
+for sty in endfloat draftwatermark; do
+  grep -q "/$sty.sty" apa7-apacite.log || fail "apa7 did not load $sty.sty"
+done
+
+# The CTAN packages MDPI's journal class loads, in its order and with its
+# options. The class itself ships with MDPI's template, whose files may not be
+# posted publicly, so it is not compiled here. epstopdf stands in for the EPS
+# logo on the class's title page: loading it needs grfext, and converting an
+# EPS file needs Ghostscript from latex-base, which this image lacks. The text
+# uses each font the class needs, so a missing one fails the build or shows up
+# as a bitmap font.
+cat > mdpi-packages.tex <<'TEX'
+\documentclass{article}
+\usepackage[T1]{fontenc}
+\usepackage{lastpage,graphicx,epstopdf,amsmath,amssymb}
+\usepackage[right,mathlines]{lineno}
+\usepackage{mathpazo,booktabs,tabto,xcolor,colortbl,soul,multirow,microtype}
+\usepackage{changepage,attrib,upgreek,array,tabularx,pbox}
+\usepackage[subfigure,titles]{tocloft}
+\usepackage{marginnote,marginfix,enotez,xstring}
+\usepackage[labelformat=simple]{subfig}
+\usepackage{alphalph}
+\usepackage[normalem]{ulem}
+\usepackage{wasysym,mathcomp,bm,bbm,verse,hyperref}
+\usepackage[capitalise,noabbrev]{cleveref}
+\usepackage{scrextend,newfloat,caption,draftwatermark,seqsplit}
+\begin{document}
+\linenumbers
+Palatino text in \textsc{small caps}, $\upalpha + x^{2}$, $\tcperthousand$,
+\smiley, \hl{highlighted} and \uuline{underlined}, page 1 of \pageref{LastPage}.
+\end{document}
+TEX
+build -pdf mdpi-packages.tex "pdfLaTeX could not load the packages MDPI's class loads"
+if grep -q -E '[0-9]+pk>' mdpi-packages.log; then
+  fail "the MDPI package set embedded bitmap fonts: $(grep -o -E '[a-z0-9]+\.[0-9]+pk' mdpi-packages.log | sort -u | tr '\n' ' ')"
+fi
+
 # LuaLaTeX with fontspec. luaotfload writes its font database to the first
 # writable directory in TEXMFCACHE, so on the read-only mount this fails unless
 # TEXMFVAR is outside the tree (see the Dockerfile).

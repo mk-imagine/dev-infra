@@ -45,7 +45,7 @@ Each image's full dependency list, including packages inherited from parent imag
 |----------|----------|
 | TeX/LaTeX Core | tex, latex, latex-bin, plain, etex, kpathsea, tex-ini-files, latexconfig, texlive.infra, texlive-scripts, texlive-scripts-extra, metafont, mfware, knuth-lib, latexmk, tools |
 | LaTeX3 | l3kernel, l3packages |
-| PDF/Output Drivers | pdftex, dvipdfmx, dvips, epstopdf, epstopdf-pkg, extractbb |
+| PDF/Output Drivers | pdftex, dvipdfmx, dvips, epstopdf, epstopdf-pkg, grfext, extractbb |
 | Fonts | cm, ec, lm, lm-math, cm-super, amsfonts, psnfss, doublestroke, inconsolata, helvetic, times, symbol, zapfding, fontspec, latex-fonts, glyphlist, modes |
 | Math | amsmath, amscls, cancel, unicode-math, lualatex-math |
 | Graphics | graphics, graphics-cfg, graphics-def, xcolor |
@@ -58,6 +58,8 @@ Each image's full dependency list, including packages inherited from parent imag
 | XeTeX | xetex, xetexconfig |
 | Presentations | beamer, pgf, translator, moloch, pgfopts |
 | Manim (`py-manim`) | standalone, preview, dvisvgm, babel-english |
+| APA style (7th edition) | apa7, biblatex-apa, csquotes, apacite, endfloat, threeparttable, scalerel, substr, txfonts, sttools, draftwatermark, caption |
+| MDPI journal class (`mdpi.cls`, which ships with MDPI's template) | lastpage, lineno, tabto-ltx, colortbl, soul, multirow, microtype, changepage, frankenstein, was, pbox, tocloft, marginnote, marginfix, enotez, translations, xstring, subfig, alphalph, ulem, wasysym, wasy, wasy-type1, mathcomp, bbm-macros, verse, cleveref, koma-script, newfloat, seqsplit, palatino, mathpazo |
 | Misc | url, lipsum |
 
 ---
@@ -66,7 +68,7 @@ Each image's full dependency list, including packages inherited from parent imag
 
 > Standalone runtime image (Debian 12 slim). Minimal companion to `latex-sidecar`: the smallest base that **builds** LaTeX with the sidecar's TeX mounted read-only at `/opt/TinyTeX` — `PATH` already points at `/opt/TinyTeX/bin/current`. Includes a `devuser` (UID 1000).
 
-**System packages (apt):** perl, libfontconfig1, fontconfig, gnupg, wget, ca-certificates, git, python3, poppler-utils
+**System packages (apt):** perl, libfontconfig1, fontconfig, gnupg, wget, ca-certificates, git, python3, poppler-utils, ghostscript
 
 | Package | Why it's needed |
 |---------|-----------------|
@@ -78,6 +80,7 @@ Each image's full dependency list, including packages inherited from parent imag
 | git | devcontainer / source hygiene |
 | python3 | utility scripts (e.g. aux-file cleanup) |
 | poppler-utils | reading the built PDF back: `pdftoppm`/`pdftocairo` render pages to PNG, `pdfinfo` reports page count and size, `pdftotext` makes the text greppable. LaTeX exits 0 on plenty of visually broken output, and TinyTeX ships nothing that can inspect a PDF. |
+| ghostscript | EPS figures: pdfLaTeX converts an `.eps` file with `repstopdf` from the mounted TeX, which calls `gs`, and TinyTeX does not ship it. Some publisher classes put an EPS logo on every title page (MDPI's `mdpi.cls` does), so without it no document in that class builds. |
 
 > **No baked TeX.** TinyTeX comes from the mounted sidecar — do not `apt install texlive` here. The mount is read-only, so a package the documents need goes in the sidecar's list (`latex-sidecar/latex_packages.txt`) and reaches each repository as a new pin.
 
@@ -91,7 +94,7 @@ Each image's full dependency list, including packages inherited from parent imag
 
 **Inherited from `latex-sidecar`:** TinyTeX and every package in its list (above), as of the sidecar build it copied. Only `tlmgr` itself is updated here; package updates come from the sidecar (see *Updating LaTeX*).
 
-**Inherited from `latex-base`:** perl, libfontconfig1, fontconfig, gnupg, wget, ca-certificates, git, python3, poppler-utils; `devuser` and `dev-entrypoint`
+**Inherited from `latex-base`:** perl, libfontconfig1, fontconfig, gnupg, wget, ca-certificates, git, python3, poppler-utils, ghostscript; `devuser` and `dev-entrypoint`
 
 ---
 

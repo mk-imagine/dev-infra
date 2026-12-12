@@ -30,6 +30,13 @@ ENV DEBIAN_FRONTEND=noninteractive
 #                     pdftocairo (render pages to PNG), pdfinfo (page count and
 #                     size, cheap enough to assert on in a build script), and
 #                     pdftotext (grep the rendered text).
+#   ghostscript     — EPS figures. pdfLaTeX converts an .eps file to PDF by
+#                     running repstopdf from the mounted TeX, and repstopdf
+#                     calls gs, which TinyTeX does not ship. Without it the
+#                     build stops at "File `<name>-eps-converted-to.pdf' not
+#                     found". Some publisher classes put an EPS logo on every
+#                     title page (MDPI's mdpi.cls does), so without gs no
+#                     document in that class builds at all.
 RUN apt-get update && apt-get install -y --no-install-recommends \
         perl \
         libfontconfig1 \
@@ -40,6 +47,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
         git \
         python3 \
         poppler-utils \
+        ghostscript \
     && rm -rf /var/lib/apt/lists/*
 
 # UID 1000 user, the usual owner of a bind-mounted repository (and of the
