@@ -40,12 +40,13 @@ case "$family" in
   *) fail "DejaVu Sans is not installed; fontconfig substituted '$family'" ;;
 esac
 
-# The devcontainer.metadata label mounts latex-shared and puts TinyTeX on PATH.
-# It is a copy of py-sci-jupyter-torch-latex's label, so it can drift.
-python3 - <<'PY' || fail "devcontainer.metadata label is missing or does not mount latex-shared"
+# The devcontainer.metadata label puts TinyTeX on PATH and mounts nothing: the
+# repository mounts the TeX itself, pinned by digest. It is a copy of
+# py-sci-jupyter-torch-latex's label, so it can drift.
+python3 - <<'PY' || fail "devcontainer.metadata label is missing, or mounts something"
 import json, os
 entry = json.loads(os.environ.get("DEVCONTAINER_METADATA") or "null")[0]
-assert any("source=latex-shared" in m and "target=/opt/TinyTeX" in m for m in entry["mounts"]), entry.get("mounts")
+assert not entry.get("mounts"), entry.get("mounts")
 assert entry["remoteEnv"]["PATH"].startswith("/opt/TinyTeX/bin/current:"), entry["remoteEnv"]
 PY
 

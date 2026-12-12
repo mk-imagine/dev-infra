@@ -1,24 +1,13 @@
-# latex-base — minimal runtime image for consuming the latex-shared volume.
+# latex-base — minimal runtime image for building LaTeX with the sidecar's TeX.
 #
-# Companion to latex-sidecar. The sidecar POPULATES the shared TinyTeX volume;
-# this image is the minimal Debian base that RUNS LaTeX from it. Consuming
-# devcontainers mount the `latex-shared` volume at /opt/TinyTeX (PATH already
+# Companion to latex-sidecar, which carries TinyTeX; this image is the minimal
+# Debian base that RUNS LaTeX from it. Consuming devcontainers mount the
+# sidecar's tree read-only at /opt/TinyTeX, pinned by digest (PATH already
 # points at /opt/TinyTeX/bin/current below).
 #
-# Do NOT install a system texlive here — TinyTeX lives entirely in the volume.
-#
-# tlmgr is NOT part of this image. It ships inside TinyTeX, so it lives in the
-# latex-shared volume and its version is whatever latex-sidecar baked in when
-# the volume was first populated. Nothing here can update it.
-#
-# That matters because the tlnet repo keeps moving while a populated volume does
-# not. Once it drifts far enough, every on-demand install fails closed with:
-#     "tlmgr itself needs to be updated ... tlmgr: Terminating"
-# latex-sidecar now runs `tlmgr update --self --all` at build time, so freshly
-# populated volumes are current. A long-lived volume will still drift. Recover
-# in place — no rebuild needed — with:
-#     tlmgr update --self
-# Or delete the volume and re-run latex-sidecar to repopulate from a newer image.
+# Do NOT install a system texlive here — the TeX comes from the mount. tlmgr
+# ships inside it, so nothing here can update it; latex-cv, built on this
+# image, runs `tlmgr update --self` on its own copy.
 FROM debian:12-slim
 
 ENV DEBIAN_FRONTEND=noninteractive
@@ -26,7 +15,7 @@ ENV DEBIAN_FRONTEND=noninteractive
 # Runtime dependencies for XeLaTeX/LuaLaTeX + latexmk + on-demand tlmgr installs:
 #   perl            — latexmk is a Perl script
 #   libfontconfig1  — XeLaTeX fails to start without it (fontspec / OpenType)
-#   fontconfig      — fc-cache for fonts installed into the volume
+#   fontconfig      — font lookup for XeLaTeX and LuaLaTeX (fc-cache)
 #   gnupg           — tlmgr verified downloads
 #   wget            — tlmgr package downloader
 #   ca-certificates — HTTPS for tlmgr / CTAN
@@ -53,11 +42,11 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
         poppler-utils \
     && rm -rf /var/lib/apt/lists/*
 
-# UID 1000 user matching the ownership of the latex-shared volume (devuser in
-# latex-sidecar). Keeps file ownership consistent across the sidecar and here.
+# UID 1000 user, the usual owner of a bind-mounted repository (and of the
+# sidecar's tree).
 RUN useradd -m -u 1000 devuser
 
-# Make the volume's TinyTeX binaries discoverable once the volume is mounted.
+# Make the mounted TinyTeX's binaries discoverable.
 ENV PATH="/opt/TinyTeX/bin/current:${PATH}"
 
 USER devuser

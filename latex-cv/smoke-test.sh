@@ -5,8 +5,8 @@
 #   docker run --rm --entrypoint /bin/sh \
 #     -v "$PWD/latex-cv/smoke-test.sh:/smoke-test.sh:ro" <image> /smoke-test.sh
 #
-# The image's contract is TeX without the latex-shared volume: nothing is
-# mounted at /opt/TinyTeX here, so everything below runs on the baked TinyTeX.
+# The image's contract is TeX with nothing mounted: nothing is mounted at
+# /opt/TinyTeX here, so everything below runs on the baked TinyTeX.
 # It typesets with what the CV style loads (fontspec, ebgaramond, microtype
 # under XeLaTeX) and reads the PDF back with latex-base's poppler tools.
 set -eu
@@ -29,8 +29,8 @@ if [ "$inside $outside $count" = "0 0 4294967295" ]; then expect=1000; else expe
 [ "$HOME" = /home/devuser ] || fail "HOME is $HOME, expected /home/devuser"
 
 # The TeX is in the image, reached through the bin/current symlink the
-# Dockerfile makes (the sidecar's entrypoint makes it only in a volume).
-xelatex=$(command -v xelatex) || fail "xelatex is not on PATH without the latex-shared volume"
+# Dockerfile makes.
+xelatex=$(command -v xelatex) || fail "xelatex is not on PATH with nothing mounted"
 case "$xelatex" in
   /opt/TinyTeX/bin/current/xelatex) ;;
   *) fail "xelatex resolves to $xelatex, not the baked /opt/TinyTeX/bin/current" ;;

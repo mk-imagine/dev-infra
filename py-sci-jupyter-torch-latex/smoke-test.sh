@@ -30,7 +30,7 @@ if [ "$inside $outside $count" = "0 0 4294967295" ]; then expect=1000; else expe
 python3 - <<'PY' || fail "devcontainer.metadata label is missing or wrong"
 import json, os
 entry = json.loads(os.environ.get("DEVCONTAINER_METADATA") or "null")[0]
-assert any("source=latex-shared" in m and "target=/opt/TinyTeX" in m for m in entry["mounts"]), entry.get("mounts")
+assert not entry.get("mounts"), entry.get("mounts")
 assert entry["remoteEnv"]["PATH"].startswith("/opt/TinyTeX/bin/current:"), entry["remoteEnv"]
 assert "James-Yu.latex-workshop" in entry["customizations"]["vscode"]["extensions"], entry["customizations"]
 PY

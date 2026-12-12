@@ -11,9 +11,9 @@ There is no application code. "Building" means building a Docker image; "testing
 ## Image hierarchy
 
 ```
-latex-sidecar          ← standalone TinyTeX init container (populates latex-shared volume)
-latex-base             ← standalone minimal Debian runtime that CONSUMES latex-shared
-  └── latex-cv         ← base + the sidecar's TinyTeX copied in + CV fonts; no volume (second parent: latex-sidecar)
+latex-sidecar          ← standalone TinyTeX image, mounted read-only by repositories (pinned by digest)
+latex-base             ← standalone minimal Debian runtime that RUNS the mounted TeX
+  └── latex-cv         ← base + the sidecar's TinyTeX copied in + CV fonts; nothing mounted (second parent: latex-sidecar)
 
 plantuml               ← standalone PlantUML CLI (JRE + Graphviz + pinned plantuml.jar)
 
@@ -29,7 +29,7 @@ r-stats-base           ← rocker/r-ver:4.5.2, pandoc, radian, core R packages
 py-sci-base            ← python:3.13-slim + numpy, pandas, openpyxl
   ├── py-sci-psy       ← plotly + kaleido + chromium; LaTeX metadata; no Jupyter
   └── py-sci-jupyter   ← base + Jupyter infrastructure
-        ├── py-manim   ← manim + cairo/pango/ffmpeg; LaTeX via latex-shared volume
+        ├── py-manim   ← manim + cairo/pango/ffmpeg; LaTeX from the mounted sidecar
         └── py-sci-jupyter-ml    ← jupyter + scikit-learn, optuna
               └── py-sci-jupyter-torch  ← ml + torch stack (CPU wheels)
                     └── py-sci-jupyter-torch-latex  ← LaTeX devcontainer metadata (no packages)
@@ -37,8 +37,8 @@ py-sci-base            ← python:3.13-slim + numpy, pandas, openpyxl
 ```
 
 `latex-sidecar` and `latex-base` are a pair, not a parent/child: the sidecar
-*populates* the `latex-shared` volume, `latex-base` is the smallest image that
-*runs* LaTeX from it. Neither has a `FROM` relationship to the other or to
+*carries* the TeX that repositories mount read-only, `latex-base` is the
+smallest image that *runs* LaTeX from it. Neither has a `FROM` relationship to the other or to
 anything else in the repo.
 
 `latex-cv` is the one image with two parents. It is built `FROM latex-base` and
@@ -144,11 +144,9 @@ Packages only the CV repository needs go in `latex-cv/latex_packages.txt`, same 
 > `nameref.sty' not found". The sidecar's beamer smoke test catches this kind
 > of break; the fix is a line in `latex_packages.txt`, not a workaround.
 
-> Note: `tlmgr` lives inside TinyTeX, so it ships in the `latex-shared` volume
-> rather than in any image. The sidecar runs `tlmgr update --self --all` in the
-> same layer as the package install — keep them together, or a cached
-> self-update will let a stale `tlmgr` fail every install. A long-lived volume
-> can drift again; recover in place with `tlmgr update --self`.
+> Note: `tlmgr` lives inside TinyTeX. The sidecar runs `tlmgr update --self
+> --all` in the same layer as the package install — keep them together, or a
+> cached self-update will let a stale `tlmgr` fail every install.
 
 **System deps**: Add to `apt-packages.txt` in the relevant image directory, one
 package per line.
@@ -426,45 +424,32 @@ exists.
 
 ## LaTeX sidecar design
 
-TinyTeX is baked into the image at `/opt/staging/TinyTeX` during build, ready to use as it stands: the build makes the `bin/current` symlink to the arch-specific binary dir, and deletes TinyTeX's `TEXMFVAR = $TEXMFSYSVAR` so caches and generated fonts go to `~/.texlive<year>/texmf-var` wherever the tree is read-only. The entrypoint copies the tree to the mounted volume (`/opt/TinyTeX`) on first run, checks that `bin/current` resolves, and `chown`s the volume to UID 1000. The copy is idempotent — skipped if `/opt/TinyTeX/bin` already exists, which also means **a sidecar rebuild does not update an already-populated volume**; delete the volume and re-run to pick up new packages.
+TinyTeX is baked into the image at `/opt/staging/TinyTeX` during build, ready to use as it stands: the build makes the `bin/current` symlink to the arch-specific binary dir, and deletes TinyTeX's `TEXMFVAR = $TEXMFSYSVAR` so caches and generated fonts go to `~/.texlive<year>/texmf-var` wherever the tree is read-only. Nothing runs the image.
 
-Consuming devcontainers mount TeX at `/opt/TinyTeX` and prepend `/opt/TinyTeX/bin/current` to `PATH`: read-only from the sidecar pinned by digest (below), which is what the consumer repositories use, or from the `latex-shared` volume. Do not call `tinytex::install_tinytex()` or install system `texlive` in consuming images.
+Consuming devcontainers pin the sidecar by digest, mount `opt/staging/TinyTeX` from it read-only at `/opt/TinyTeX` (`--mount type=image,...,image-subpath=opt/staging/TinyTeX`; README, "Read-only from a pinned image"), and prepend `/opt/TinyTeX/bin/current` to `PATH`. Nothing can be installed into that tree, so `latex_packages.txt` must cover every document those repositories build. The smoke test runs with the tree mounted that way, and LuaLaTeX is its check that nothing writes into the tree. Docker does not pull a mounted image; pull it first. Do not call `tinytex::install_tinytex()` or install system `texlive` in consuming images.
 
-**Or read-only from a pinned image.** A repository can pin the sidecar by digest
-and mount `opt/staging/TinyTeX` from it at `/opt/TinyTeX` (`--mount
-type=image,...,image-subpath=opt/staging/TinyTeX`; README, "Read-only from a
-pinned image"). Nothing can be installed into that tree, so
-`latex_packages.txt` must cover every document those repositories build. The
-smoke test runs twice in CI, once per way (`SMOKE_TEX=mount` for this one), and
-LuaLaTeX is its check that nothing writes into the tree. Docker does not pull a
-mounted image; pull it first.
+The `latex-shared` named volume the sidecar used to fill is retired (Dec 2026): each machine filled it once and never refreshed it, so machines drifted apart. Images published before then still mount it in their label; a repository's own mount at the same target replaces it.
 
-**`latex-cv` is the deliberate exception**, the one image with TeX baked in. A
-volume keeps the revisions it was filled with, so a laptop's and a CI runner's
-can differ, and a different revision can move a line break; the CV repository's CI
-fails its resume past two pages, so that repository needs identical TeX on both,
-and pins `latex-cv` by digest. It copies the sidecar's TinyTeX rather than
+**`latex-cv` is the deliberate exception**, the one image with TeX baked in. It
+predates the read-only mount and solved the same problem: a different revision
+can move a line break, and the CV repository's CI fails its resume past two
+pages, so that repository needs identical TeX on its machine and in CI, and
+pins `latex-cv` by digest. It copies the sidecar's TinyTeX rather than
 installing its own, makes the `bin/current` symlink at build time, runs only
 `tlmgr update --self` (package updates stay with the sidecar), and installs its
-own list. Never mount `latex-shared` on it: the volume would hide the baked TeX.
+own list. Never mount anything at `/opt/TinyTeX` on it: that would hide the baked TeX.
 
 ### Updating LaTeX
 
 `scripts/update-latex.sh` is the one way TeX packages are updated: it dispatches
 from-scratch builds of `latex-sidecar` and `latex-base` on `main` (each
-cascades to `latex-cv`), waits for all three, pulls them, updates the local
-`latex-shared` volume in place (`tlmgr update --self --all`, then the sidecar's
-list, so split-off packages arrive), and prints the digests to pin. `--local`
-does only the machine part. Test changes to it against a scratch volume
-(`LATEX_VOLUME=<name>`), never the real one.
+cascades to `latex-cv`), waits for all three, pulls them, and prints the
+digests to pin. `--local` only pulls. Each repository then takes the new TeX as
+a one-line pin change.
 
 A new TeX Live year needs no change here: the next from-scratch sidecar build
 installs it, and `latex-cv` follows through the cascade (its `tlmgr update
---self` fails until then, loudly). The volume alone cannot cross years in
-place. The script compares the volume's year with the sidecar's, stops on a
-mismatch naming the containers that hold the volume, and `--recreate-volume`
-deletes and repopulates it once they are removed. Never make the script delete
-containers itself: a stopped devcontainer can hold work.
+--self` fails until then, loudly).
 
 ## py-dsml and Google Colab
 
@@ -502,13 +487,13 @@ descendant's `ENV PATH` rather than overwriting it (see `py-dsml`, which prepend
    ```
    "postCreateCommand": "mkdir -p ~/.config/git && curl -fsSL https://gist.githubusercontent.com/mk-imagine/cf71d040d468af090a7fe65568470a09/raw/ignore -o ~/.config/git/ignore && git config --global core.excludesfile ~/.config/git/ignore"
    ```
-2. If the project uses LaTeX, mount the sidecar's TeX read-only, pinned by digest, add the `PATH` entry, and pull the pin in `initializeCommand` (README, "Interface contract for consuming devcontainers"). On an image whose label mounts `latex-shared`, the config's mount at the same target replaces it.
+2. If the project uses LaTeX, mount the sidecar's TeX read-only, pinned by digest, add the `PATH` entry, and pull the pin in `initializeCommand` (README, "Interface contract for consuming devcontainers"). On an older image whose label still mounts the retired `latex-shared` volume, the config's mount at the same target replaces it.
 3. Set `"remoteUser": "devuser"`.
 
 ## User inside containers
 
-All images create `devuser` with UID 1000, matching the ownership the sidecar
-sets on `latex-shared`. R package installs run as `devuser` (site-library is
+All images create `devuser` with UID 1000, the usual owner of a bind-mounted
+repository. R package installs run as `devuser` (site-library is
 chowned to it). Python installs run as root (pip into system site-packages).
 
 Every image that works on bind-mounted files (all but `latex-sidecar`,
