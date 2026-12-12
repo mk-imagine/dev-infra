@@ -1,19 +1,19 @@
 #!/bin/sh
-# Every package named in a package list (latex-sidecar/latex_packages.txt by
+# Every package named in a package list (latex-distro/latex_packages.txt by
 # default, or latex-cv's) exists in the TeX Live repository both images
 # install from.
 #
 # TeX Live changes with no commit here. l3backend was folded into l3kernel
-# upstream between two sidecar builds, and the next build failed with "package
-# l3backend not present in repository". This finds that in seconds, without a
-# build, by reading the repository's package database directly -- not through
-# `tlmgr info`, which answers from a possibly stale local copy.
+# upstream between two latex-distro builds, and the next build failed with
+# "package l3backend not present in repository". This finds that in seconds,
+# without a build, by reading the repository's package database directly -- not
+# through `tlmgr info`, which answers from a possibly stale local copy.
 #
 #   sh .github/scripts/check-tex-packages.sh [package-list]
 set -eu
 export LC_ALL=C
 
-list=${1:-latex-sidecar/latex_packages.txt}
+list=${1:-latex-distro/latex_packages.txt}
 tlnet=${TLNET:-https://tlnet.yihui.org}
 
 fail() {
@@ -34,7 +34,7 @@ xz -dc "$tmp/tlpdb.xz" > "$tmp/tlpdb"
 sed -n 's/^name //p' "$tmp/tlpdb" | sort -u > "$tmp/available"
 [ -s "$tmp/available" ] || { fail "read no package names from $tlnet"; exit 1; }
 
-# The same filtering latex-sidecar/Dockerfile applies before `xargs tlmgr install`.
+# The same filtering latex-distro/Dockerfile applies before `xargs tlmgr install`.
 sed 's/#.*//' "$list" | grep -v -E '(\.universal-darwin|^[[:space:]]*$)' \
   | awk '{ for (i = 1; i <= NF; i++) print $i }' | sort -u > "$tmp/wanted"
 [ -s "$tmp/wanted" ] || { fail "read no package names from $list"; exit 1; }

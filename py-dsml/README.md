@@ -158,9 +158,9 @@ CI builds and pushes on any change under `py-dsml/`, and on
 {
     "name": "my-curriculum-repo",
     "image": "ghcr.io/mk-imagine/py-dsml:latest",
-    "initializeCommand": "docker pull -q ghcr.io/mk-imagine/latex-sidecar@sha256:<digest>",
+    "initializeCommand": "docker pull -q ghcr.io/mk-imagine/latex-distro@sha256:<digest>",
     "mounts": [
-        "type=image,source=ghcr.io/mk-imagine/latex-sidecar@sha256:<digest>,target=/opt/TinyTeX,image-subpath=opt/staging/TinyTeX"
+        "type=image,source=ghcr.io/mk-imagine/latex-distro@sha256:<digest>,target=/opt/TinyTeX,image-subpath=opt/TinyTeX"
     ],
     "postCreateCommand": "mkdir -p ~/.config/git && { curl -fsSL https://gist.githubusercontent.com/mk-imagine/cf71d040d468af090a7fe65568470a09/raw/ignore -o ~/.config/git/ignore || echo 'warn: global gitignore fetch failed; continuing without it'; } && git config --global core.excludesfile ~/.config/git/ignore",
     "remoteUser": "devuser"

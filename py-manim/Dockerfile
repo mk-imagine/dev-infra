@@ -6,10 +6,10 @@
 # The Jupyter layer costs three pure-Python packages; the torch images below it
 # would add a multi-GB stack this image never imports.
 #
-# LaTeX comes from the latex-sidecar image, mounted read-only at /opt/TinyTeX
+# LaTeX comes from the latex-distro image, mounted read-only at /opt/TinyTeX
 # by the consuming repository, not from packages here. Manim's Tex/MathTex path
-# is `latex` -> .dvi -> `dvisvgm` -> SVG, so the sidecar must provide
-# standalone, dvisvgm and babel-english (see latex-sidecar).
+# is `latex` -> .dvi -> `dvisvgm` -> SVG, so latex-distro must provide
+# standalone, dvisvgm and babel-english (see latex-distro).
 
 FROM ghcr.io/mk-imagine/py-sci-jupyter:latest
 

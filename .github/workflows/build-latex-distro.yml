@@ -1,21 +1,25 @@
-name: Build latex-base
+name: Build latex-distro
 
 on:
   push:
     branches: [main]
     paths:
-      - "latex-base/**"
+      - "latex-distro/**"
       # Changing this file changes how the image is built, so it has to build
       # too. Otherwise a broken workflow merges without ever running.
-      - ".github/workflows/build-latex-base.yml"
+      - ".github/workflows/build-latex-distro.yml"
   # Pull requests build and smoke-test both architectures but publish nothing:
   # the login, every push step, and the merge job are skipped for this event.
   pull_request:
     paths:
-      - "latex-base/**"
-      - ".github/workflows/build-latex-base.yml"
-  # A manual run rebuilds from scratch, so Debian's updates to the runtime
-  # packages reach the image with no commit here (scripts/update-latex.sh).
+      - "latex-distro/**"
+      - ".github/workflows/build-latex-distro.yml"
+  # A manual run rebuilds from scratch: TinyTeX and every package in
+  # latex_packages.txt are installed again from today's TeX Live, which is how
+  # TeX package updates reach the LaTeX images (scripts/update-latex.sh). A
+  # cached rebuild would republish the old TeX, or, across a TeX Live year,
+  # fail: tlmgr will not update one year's install from the next year's
+  # repository.
   workflow_dispatch:
 
 # A newer push to the same pull request replaces a run still in progress. Runs
@@ -26,7 +30,7 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
-  IMAGE: ghcr.io/mk-imagine/latex-base
+  IMAGE: ghcr.io/mk-imagine/latex-distro
 
 jobs:
   build:
@@ -76,7 +80,7 @@ jobs:
       - name: Build for smoke test
         uses: docker/build-push-action@v7
         with:
-          context: latex-base
+          context: latex-distro
           platforms: ${{ matrix.platform }}
           labels: ${{ steps.meta.outputs.labels }}
           load: true
@@ -85,22 +89,20 @@ jobs:
           no-cache: ${{ github.event_name == 'workflow_dispatch' }}
           # Scoped per image and platform, so neither the two legs nor two
           # images evict each other's layers.
-          cache-from: type=gha,scope=latex-base-${{ matrix.platform }}
+          cache-from: type=gha,scope=latex-distro-${{ matrix.platform }}
           # Pull requests read main's cache but never write to it. A PR's
           # entries are invisible to main yet count against the same 10GB
           # repository cap, where they would evict main's layers.
-          cache-to: ${{ github.event_name != 'pull_request' && format('type=gha,mode=max,scope=latex-base-{0}', matrix.platform) || '' }}
+          cache-to: ${{ github.event_name != 'pull_request' && format('type=gha,mode=max,scope=latex-distro-{0}', matrix.platform) || '' }}
 
-      # Runs <image>/smoke-test.sh inside the image. The devcontainer.metadata
-      # label is passed in as an environment variable, because a label cannot be
-      # read from inside the container; it is empty for images without one.
+      # Runs latex-distro/smoke-test.sh with the image's TinyTeX mounted
+      # read-only, the way repositories that pin latex-distro by digest get
+      # their TeX.
       - name: Smoke test
         run: |
-          metadata=$(docker image inspect smoke-test:local --format '{{json .Config.Labels}}' \
-            | jq -r '.["devcontainer.metadata"] // ""')
           docker run --rm --entrypoint /bin/sh \
-            -e DEVCONTAINER_METADATA="$metadata" \
-            -v "$GITHUB_WORKSPACE/latex-base/smoke-test.sh:/smoke-test.sh:ro" \
+            --mount type=image,source=smoke-test:local,target=/opt/TinyTeX,image-subpath=opt/TinyTeX \
+            -v "$GITHUB_WORKSPACE/latex-distro/smoke-test.sh:/smoke-test.sh:ro" \
             smoke-test:local /smoke-test.sh
 
       # Rebuilds from this runner's builder cache, so every layer pushed is a
@@ -110,13 +112,13 @@ jobs:
         if: github.event_name != 'pull_request'
         uses: docker/build-push-action@v7
         with:
-          context: latex-base
+          context: latex-distro
           platforms: ${{ matrix.platform }}
           labels: ${{ steps.meta.outputs.labels }}
           outputs: type=image,name=${{ env.IMAGE }},push-by-digest=true,name-canonical=true,push=true
           # On a fresh rebuild the GHA cache still holds the old layers under the
           # same keys, so read only the builder's own: the layers just tested.
-          cache-from: ${{ github.event_name != 'workflow_dispatch' && format('type=gha,scope=latex-base-{0}', matrix.platform) || '' }}
+          cache-from: ${{ github.event_name != 'workflow_dispatch' && format('type=gha,scope=latex-distro-{0}', matrix.platform) || '' }}
 
       # The artifact is the digest itself, carried as an empty file named after
       # it -- the merge job only needs the identifiers, not the images.

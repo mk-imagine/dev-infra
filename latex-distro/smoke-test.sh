@@ -1,11 +1,11 @@
 #!/bin/sh
-# Smoke test for latex-sidecar. CI runs it inside the freshly built image,
-# before anything is published, with the staging tree mounted read-only from
-# the image, as repositories that pin the sidecar by digest mount it:
+# Smoke test for latex-distro. CI runs it inside the freshly built image,
+# before anything is published, with the image's TinyTeX mounted read-only, as
+# repositories that pin latex-distro by digest mount it:
 #
 #   docker run --rm --entrypoint /bin/sh \
-#     --mount type=image,source=<image>,target=/opt/TinyTeX,image-subpath=opt/staging/TinyTeX \
-#     -v "$PWD/latex-sidecar/smoke-test.sh:/smoke-test.sh:ro" <image> /smoke-test.sh
+#     --mount type=image,source=<image>,target=/opt/TinyTeX,image-subpath=opt/TinyTeX \
+#     -v "$PWD/latex-distro/smoke-test.sh:/smoke-test.sh:ro" <image> /smoke-test.sh
 #
 # It compiles one document per way consumers use TeX.
 set -eu
@@ -156,9 +156,9 @@ done
 # options. The class itself ships with MDPI's template, whose files may not be
 # posted publicly, so it is not compiled here. epstopdf stands in for the EPS
 # logo on the class's title page: loading it needs grfext, and converting an
-# EPS file needs Ghostscript from latex-base, which this image lacks. The text
-# uses each font the class needs, so a missing one fails the build or shows up
-# as a bitmap font.
+# EPS file needs Ghostscript from latex-runtime, which this image lacks. The
+# text uses each font the class needs, so a missing one fails the build or shows
+# up as a bitmap font.
 cat > mdpi-packages.tex <<'TEX'
 \documentclass{article}
 \usepackage[T1]{fontenc}
@@ -214,4 +214,4 @@ latex -interaction=nonstopmode -halt-on-error manim.tex >manim.log 2>&1 \
 dvisvgm --no-fonts manim.dvi -o manim.svg >/dev/null 2>&1 || fail "dvisvgm could not convert the DVI"
 grep -q '<svg' manim.svg || fail "dvisvgm did not produce an SVG"
 
-echo "ok: latex-sidecar"
+echo "ok: latex-distro"

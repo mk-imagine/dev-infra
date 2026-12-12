@@ -16,7 +16,7 @@
 #
 # The devcontainer.metadata LABEL is copied from py-sci-jupyter-torch-latex
 # rather than inherited, since that image sits on the other branch of the tree.
-# It brings in the latex-sidecar mount, the PATH extension, and the LaTeX
+# It brings in the latex-distro mount, the PATH extension, and the LaTeX
 # VS Code setup. Keep the two copies in sync when either changes.
 # Spec: https://containers.dev/implementors/spec/#image-metadata
 

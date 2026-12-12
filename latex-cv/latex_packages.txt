@@ -1,7 +1,7 @@
 # =============================================================================
-# TeX Live packages latex-cv adds to the sidecar's TinyTeX, for the CV
+# TeX Live packages latex-cv adds to latex-distro's TinyTeX, for the CV
 # repository's CV and resume. Everything else they load comes from
-# latex-sidecar/latex_packages.txt.
+# latex-distro/latex_packages.txt.
 # Same format as that file: comments, blank lines, and `.universal-darwin`
 # entries are stripped at build time by the Dockerfile.
 # =============================================================================

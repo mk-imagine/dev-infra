@@ -1,9 +1,9 @@
-# latex-base — minimal runtime image for building LaTeX with the sidecar's TeX.
+# latex-runtime — the minimal image that builds LaTeX with latex-distro's TeX.
 #
-# Companion to latex-sidecar, which carries TinyTeX; this image is the minimal
-# Debian base that RUNS LaTeX from it. Consuming devcontainers mount the
-# sidecar's tree read-only at /opt/TinyTeX, pinned by digest (PATH already
-# points at /opt/TinyTeX/bin/current below).
+# Companion to latex-distro, which carries TinyTeX; this image is the minimal
+# Debian base that RUNS LaTeX from it. Consuming devcontainers mount
+# latex-distro's TinyTeX read-only at /opt/TinyTeX, pinned by digest (PATH
+# already points at /opt/TinyTeX/bin/current below).
 #
 # Do NOT install a system texlive here — the TeX comes from the mount. tlmgr
 # ships inside it, so nothing here can update it; latex-cv, built on this
@@ -50,8 +50,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
         ghostscript \
     && rm -rf /var/lib/apt/lists/*
 
-# UID 1000 user, the usual owner of a bind-mounted repository (and of the
-# sidecar's tree).
+# UID 1000 user, the usual owner of a bind-mounted repository (and of
+# latex-distro's TinyTeX).
 RUN useradd -m -u 1000 devuser
 
 # Make the mounted TinyTeX's binaries discoverable.

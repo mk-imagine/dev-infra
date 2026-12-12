@@ -1,12 +1,12 @@
 # =============================================================================
-# TeX Live Package List for latex-sidecar
+# TeX Live Package List for latex-distro
 # Installed into the image's TinyTeX via tlmgr; repositories mount it read-only.
 # Comments and blank lines are stripped at install time by the Dockerfile.
 # Architecture-specific packages (e.g. .aarch64-linux) are auto-resolved
 # by tlmgr and do not need to be listed here.
 #
 # This list must cover every document in the repositories that use this TeX.
-# Repositories that mount the sidecar read-only from a pinned image cannot
+# Repositories that mount this TeX read-only from a pinned image cannot
 # install a missing package with tlmgr, so a document that needs one fails
 # until the package is listed here and the pin moves to the rebuilt image.
 # =============================================================================
@@ -58,7 +58,7 @@ grfext                  # Graphics file extensions. epstopdf-pkg loads it, but
                         #   so without this entry any \includegraphics of an
                         #   .eps file stops at "File `grfext.sty' not found".
                         #   Converting EPS also needs Ghostscript, which comes
-                        #   from the image that runs the build (latex-base).
+                        #   from the image that runs the build (latex-runtime).
 extractbb               # Extract bounding box info from graphics files
 
 

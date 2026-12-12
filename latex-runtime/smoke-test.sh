@@ -1,15 +1,16 @@
 #!/bin/sh
-# Smoke test for latex-base. CI runs it inside the freshly built image, before
-# anything is published:
+# Smoke test for latex-runtime. CI runs it inside the freshly built image,
+# before anything is published:
 #
 #   docker run --rm --entrypoint /bin/sh \
-#     -v "$PWD/latex-base/smoke-test.sh:/smoke-test.sh:ro" <image> /smoke-test.sh
+#     -v "$PWD/latex-runtime/smoke-test.sh:/smoke-test.sh:ro" <image> /smoke-test.sh
 #
-# The same command works locally against a `docker build -t latex-base:local`.
+# The same command works locally against an image built with
+# `docker build -t latex-runtime:local`.
 #
 # It checks this image's own contract. TinyTeX is not in the image -- the
-# repository mounts it from latex-sidecar -- so nothing here compiles LaTeX;
-# that is latex-sidecar's smoke test.
+# repository mounts it from latex-distro -- so nothing here compiles LaTeX;
+# that is latex-distro's smoke test.
 set -eu
 
 # CI starts this script as root (--entrypoint /bin/sh). Re-run it through the
@@ -89,4 +90,4 @@ gs -q -dSAFER -dBATCH -dNOPAUSE -dEPSCrop -sDEVICE=pdfwrite -o "$tmp/eps.pdf" "$
   || fail "Ghostscript could not convert an EPS file to PDF"
 pdftotext "$tmp/eps.pdf" - | grep -q eps-smoke-test || fail "the PDF Ghostscript wrote lacks the EPS file's text"
 
-echo "ok: latex-base"
+echo "ok: latex-runtime"

@@ -1,6 +1,6 @@
 # Derived image: adds LaTeX-specific devcontainer metadata on top of the base
 # Python / Jupyter / Torch image. No additional packages — LaTeX binaries come
-# from the `latex-sidecar` image, which the consuming repository mounts
+# from the `latex-distro` image, which the consuming repository mounts
 # read-only at /opt/TinyTeX, pinned by digest (a label cannot carry the pin's
 # pull, and the pin belongs to the repository).
 #

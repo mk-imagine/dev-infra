@@ -1,7 +1,7 @@
 # py-sci-jupyter-torch-latex
 
 Thin derived image of `py-sci-jupyter-torch` that bakes LaTeX-specific
-devcontainer configuration into image metadata. With the `latex-sidecar`
+devcontainer configuration into image metadata. With the `latex-distro`
 TeX mounted by the consuming repository, it gives a fully-wired LaTeX
 editing environment with little duplicated config.
 
@@ -31,9 +31,9 @@ docker push ghcr.io/mk-imagine/py-sci-jupyter-torch-latex:latest
     "name": "my-latex-repo",
     "image": "ghcr.io/mk-imagine/py-sci-jupyter-torch-latex:latest",
     // Docker never pulls a mounted image.
-    "initializeCommand": "docker pull -q ghcr.io/mk-imagine/latex-sidecar@sha256:<digest>",
+    "initializeCommand": "docker pull -q ghcr.io/mk-imagine/latex-distro@sha256:<digest>",
     "mounts": [
-        "type=image,source=ghcr.io/mk-imagine/latex-sidecar@sha256:<digest>,target=/opt/TinyTeX,image-subpath=opt/staging/TinyTeX"
+        "type=image,source=ghcr.io/mk-imagine/latex-distro@sha256:<digest>,target=/opt/TinyTeX,image-subpath=opt/TinyTeX"
     ],
     "remoteUser": "devuser"
 }

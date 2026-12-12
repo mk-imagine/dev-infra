@@ -8,7 +8,7 @@
 # Checks this image's layer only; its ancestors' tests cover what it inherits.
 # MathTex needs TeX mounted at /opt/TinyTeX, which CI does not mount, so this
 # renders a Text scene: that exercises Pango, Cairo and ffmpeg without TeX.
-# latex-sidecar's test covers manim's TeX path (latex -> DVI -> dvisvgm).
+# latex-distro's test covers manim's TeX path (latex -> DVI -> dvisvgm).
 set -eu
 
 # CI starts this script as root (--entrypoint /bin/sh). Re-run it through the

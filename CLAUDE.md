@@ -11,9 +11,9 @@ There is no application code. "Building" means building a Docker image; "testing
 ## Image hierarchy
 
 ```
-latex-sidecar          ← standalone TinyTeX image, mounted read-only by repositories (pinned by digest)
-latex-base             ← standalone minimal Debian runtime that RUNS the mounted TeX
-  └── latex-cv         ← base + the sidecar's TinyTeX copied in + CV fonts; nothing mounted (second parent: latex-sidecar)
+latex-distro           ← standalone TinyTeX image, mounted read-only by repositories (pinned by digest)
+latex-runtime          ← standalone minimal Debian runtime that RUNS the mounted TeX
+  └── latex-cv         ← runtime + the distro's TinyTeX copied in + CV fonts; nothing mounted (second parent: latex-distro)
 
 plantuml               ← standalone PlantUML CLI (JRE + Graphviz + pinned plantuml.jar)
 
@@ -29,25 +29,25 @@ r-stats-base           ← rocker/r-ver:4.5.2, pandoc, radian, core R packages
 py-sci-base            ← python:3.13-slim + numpy, pandas, openpyxl
   ├── py-sci-psy       ← plotly + kaleido + chromium; LaTeX metadata; no Jupyter
   └── py-sci-jupyter   ← base + Jupyter infrastructure
-        ├── py-manim   ← manim + cairo/pango/ffmpeg; LaTeX from the mounted sidecar
+        ├── py-manim   ← manim + cairo/pango/ffmpeg; LaTeX from the mounted latex-distro
         └── py-sci-jupyter-ml    ← jupyter + scikit-learn, optuna
               └── py-sci-jupyter-torch  ← ml + torch stack (CPU wheels)
                     └── py-sci-jupyter-torch-latex  ← LaTeX devcontainer metadata (no packages)
                           └── py-dsml   ← nbclient/nbformat, matplotlib/seaborn, dill, pytest, SVG rendering
 ```
 
-`latex-sidecar` and `latex-base` are a pair, not a parent/child: the sidecar
-*carries* the TeX that repositories mount read-only, `latex-base` is the
-smallest image that *runs* LaTeX from it. Neither has a `FROM` relationship to the other or to
-anything else in the repo.
+`latex-distro` and `latex-runtime` are a pair, not a parent/child:
+`latex-distro` *carries* the TeX that repositories mount read-only,
+`latex-runtime` is the smallest image that *runs* LaTeX from it. Neither has a
+`FROM` relationship to the other or to anything else in the repo.
 
-`latex-cv` is the one image with two parents. It is built `FROM latex-base` and
-copies TinyTeX out of a `FROM latex-sidecar AS tinytex` stage, so a rebuild of
-either must rebuild it: both list it in `trigger-children`, and Checks requires
-that of every `FROM` it finds. Checks takes an image's runtime user from its
-**last** `FROM`, the final stage; an earlier one is only copied from. It is
-also the one LaTeX image with TeX baked in, deliberately (see *LaTeX sidecar
-design*).
+`latex-cv` is the one image with two parents. It is built `FROM
+latex-runtime` and copies TinyTeX out of a `FROM latex-distro AS tinytex`
+stage, so a rebuild of either must rebuild it: both list it in
+`trigger-children`, and Checks requires that of every `FROM` it finds. Checks
+takes an image's runtime user from its **last** `FROM`, the final stage; an
+earlier one is only copied from. It is also the one LaTeX image with TeX baked
+in, deliberately (see *LaTeX distribution design*).
 
 `py-sci-psy` hangs off `py-sci-base` rather than the Jupyter chain because its
 consumer is script-driven: the Jupyter layer is the part it does not want, not
@@ -103,8 +103,8 @@ docker buildx build --platform linux/amd64 -t py-dsml:amd64 py-dsml/   # --load 
 ```
 
 Every image directory has a `smoke-test.sh` that checks what the image exists to
-do rather than that files exist — the sidecar compiles a moloch beamer deck,
-`py-sci-psy` exports a figure through chromium, `py-dsml` executes a notebook.
+do rather than that files exist — `latex-distro` compiles a moloch beamer
+deck, `py-sci-psy` exports a figure through chromium, `py-dsml` executes a notebook.
 CI runs it inside the freshly built image before anything is published. Run it
 the same way against a local build:
 
@@ -134,17 +134,17 @@ A package CRAN has archived cannot go in `r-packages.txt`: `install.R` will not 
 
 **Python images**: Add to `requirements.txt` in the relevant image directory. `#` comments are supported (pip strips them); the existing files use them for per-package rationale.
 
-**LaTeX (latex-sidecar)**: Add to `latex-sidecar/latex_packages.txt`. Comments, blank lines, and `.universal-darwin` entries are stripped at build time by the Dockerfile before passing to `tlmgr install`. Name every package a consumer's documents load, including ones a listed package loads itself: TeX Live declares no such dependencies (`tcolorbox` needs `environ`, `trimspaces` and `tikzfill` listed too), and a repository that mounts the TeX read-only cannot install what is missing.
+**LaTeX (latex-distro)**: Add to `latex-distro/latex_packages.txt`. Comments, blank lines, and `.universal-darwin` entries are stripped at build time by the Dockerfile before passing to `tlmgr install`. Name every package a consumer's documents load, including ones a listed package loads itself: TeX Live declares no such dependencies (`tcolorbox` needs `environ`, `trimspaces` and `tikzfill` listed too), and a repository that mounts the TeX read-only cannot install what is missing.
 Packages only the CV repository needs go in `latex-cv/latex_packages.txt`, same format.
 
 > **A package split off upstream must be listed by name.** `tlmgr update --all`
 > updates what is installed but does not install a package newly split out of
 > one: hyperref 7.01u moved `nameref.sty` into its own `nameref` package, and
 > after an update every document loading hyperref failed at "File
-> `nameref.sty' not found". The sidecar's beamer smoke test catches this kind
+> `nameref.sty' not found". `latex-distro`'s beamer smoke test catches this kind
 > of break; the fix is a line in `latex_packages.txt`, not a workaround.
 
-> Note: `tlmgr` lives inside TinyTeX. The sidecar runs `tlmgr update --self
+> Note: `tlmgr` lives inside TinyTeX. `latex-distro` runs `tlmgr update --self
 > --all` in the same layer as the package install — keep them together, or a
 > cached self-update will let a stale `tlmgr` fail every install.
 
@@ -159,7 +159,7 @@ package per line.
 > `#` in any `apt-packages.txt`.
 
 > Two images opt out of the `apt-packages.txt` convention and inline their apt
-> list in the Dockerfile: `latex-sidecar` and `latex-base`. Edit the `RUN
+> list in the Dockerfile: `latex-distro` and `latex-runtime`. Edit the `RUN
 > apt-get install` block there; do not add an `apt-packages.txt` to those
 > directories without also changing the Dockerfile to read it.
 
@@ -204,7 +204,7 @@ pull request that misses it.
 
 ## CI/CD
 
-Workflows live in `.github/workflows/`, one per image. All are structurally identical except `build-py-torch-cuda.yml` (see the table above) and `build-playwright-cli.yml`, `build-playwright-egress.yml` and `build-playwright-kpxc.yml`, which each add one step, the egress and kpxc ones also rebuilding weekly from scratch (see *Playwright CLI image*), and the three LaTeX workflows (`build-latex-sidecar.yml`, `build-latex-base.yml`, `build-latex-cv.yml`), whose dispatched runs build without the layer cache (see *Updating LaTeX*). Each triggers on a `push` to `main` or a `pull_request` that touches its image directory or its own workflow file, plus `workflow_dispatch`, and runs:
+Workflows live in `.github/workflows/`, one per image. All are structurally identical except `build-py-torch-cuda.yml` (see the table above) and `build-playwright-cli.yml`, `build-playwright-egress.yml` and `build-playwright-kpxc.yml`, which each add one step, the egress and kpxc ones also rebuilding weekly from scratch (see *Playwright CLI image*), and the three LaTeX workflows (`build-latex-distro.yml`, `build-latex-runtime.yml`, `build-latex-cv.yml`), whose dispatched runs build without the layer cache (see *Updating LaTeX*). Each triggers on a `push` to `main` or a `pull_request` that touches its image directory or its own workflow file, plus `workflow_dispatch`, and runs:
 
 - **`build`** — a matrix with one job per architecture, each on a runner *of* that architecture (`ubuntu-latest` for amd64, `ubuntu-24.04-arm` for arm64). There is no QEMU anywhere in this repo. Each leg builds into the runner's Docker and runs `<image>/smoke-test.sh` inside it; only if that passes does it push the image **untagged, by digest** and upload the digest as an artifact. The push rebuilds from the builder's cache, so the pushed layers are the tested ones.
 - **`merge`** — binds both digests into one manifest list, applies `latest` and the short SHA, then fails the run unless `linux/amd64` and `linux/arm64` are both present in the published manifest.
@@ -254,7 +254,7 @@ Manual rebuild: `gh workflow run build-<name>.yml`, or the GitHub Actions UI "Ru
 
 Having no path filter is what lets it be a **required status check**. The per-image build workflows cannot be: on a pull request outside their paths they never start, and a required check that never starts blocks the PR forever. Its verdict depends only on the repository, but its tools are fetched at run time — pinned images from Docker Hub, PyYAML from PyPI — so a registry outage fails the run outright rather than changing its verdict; rerun it.
 
-`.github/workflows/check-tex-packages.yml` confirms every name in `latex-sidecar/latex_packages.txt` and `latex-cv/latex_packages.txt` exists in the TeX Live repository both install from, by reading that repository's package database directly — `tlmgr info` answers from a local copy and can report a removed package as present. It runs when the list changes and weekly, because TeX Live changes with no commit here: `l3backend` was folded into `l3kernel` between two sidecar builds. It stays out of Checks so a mirror outage cannot block unrelated pull requests. GitHub emails a scheduled run's failure to whoever last edited its `cron:` line.
+`.github/workflows/check-tex-packages.yml` confirms every name in `latex-distro/latex_packages.txt` and `latex-cv/latex_packages.txt` exists in the TeX Live repository both install from, by reading that repository's package database directly — `tlmgr info` answers from a local copy and can report a removed package as present. It runs when the list changes and weekly, because TeX Live changes with no commit here: `l3backend` was folded into `l3kernel` between two `latex-distro` builds. It stays out of Checks so a mirror outage cannot block unrelated pull requests. GitHub emails a scheduled run's failure to whoever last edited its `cron:` line.
 
 `.github/workflows/check-playwright-cli-version.yml` fails while npm has a newer `@playwright/cli` than `playwright-cli/Dockerfile` pins. Each release pins its own Chromium, and that Chromium runs untrusted pages with its own sandbox off, so a stale pin is a stale browser that no commit here would reveal. It runs when the Dockerfile changes and weekly, and stays out of Checks for the same reason as the TeX check: a registry outage or a new upstream release must not block unrelated pull requests.
 
@@ -422,34 +422,36 @@ when headless) or a display server (the containers are headless by design;
 the container is the only sandbox — which is why the weekly version check
 exists.
 
-## LaTeX sidecar design
+## LaTeX distribution design
 
-TinyTeX is baked into the image at `/opt/staging/TinyTeX` during build, ready to use as it stands: the build makes the `bin/current` symlink to the arch-specific binary dir, and deletes TinyTeX's `TEXMFVAR = $TEXMFSYSVAR` so caches and generated fonts go to `~/.texlive<year>/texmf-var` wherever the tree is read-only. Nothing runs the image.
+TinyTeX is baked into the image at `/opt/TinyTeX` during build, ready to use as it stands: the build makes the `bin/current` symlink to the arch-specific binary dir, and deletes TinyTeX's `TEXMFVAR = $TEXMFSYSVAR` so caches and generated fonts go to `~/.texlive<year>/texmf-var` wherever the tree is read-only. Nothing runs the image.
 
-Consuming devcontainers pin the sidecar by digest, mount `opt/staging/TinyTeX` from it read-only at `/opt/TinyTeX` (`--mount type=image,...,image-subpath=opt/staging/TinyTeX`; README, "Read-only from a pinned image"), and prepend `/opt/TinyTeX/bin/current` to `PATH`. Nothing can be installed into that tree, so `latex_packages.txt` must cover every document those repositories build. The smoke test runs with the tree mounted that way, and LuaLaTeX is its check that nothing writes into the tree. Docker does not pull a mounted image; pull it first. Do not call `tinytex::install_tinytex()` or install system `texlive` in consuming images.
+Consuming devcontainers pin `latex-distro` by digest, mount its `/opt/TinyTeX` read-only at the same path (`--mount type=image,...,image-subpath=opt/TinyTeX`; README, "Read-only from a pinned image"), and prepend `/opt/TinyTeX/bin/current` to `PATH`. Nothing can be installed into that tree, so `latex_packages.txt` must cover every document those repositories build. The smoke test runs with the tree mounted that way, and LuaLaTeX is its check that nothing writes into the tree. Docker does not pull a mounted image; pull it first. Do not call `tinytex::install_tinytex()` or install system `texlive` in consuming images.
 
-The `latex-shared` named volume the sidecar used to fill is retired (Dec 2026): each machine filled it once and never refreshed it, so machines drifted apart. Images published before then still mount it in their label; a repository's own mount at the same target replaces it.
+The `latex-shared` named volume the old `latex-sidecar` image used to fill is retired (Dec 2026): each machine filled it once and never refreshed it, so machines drifted apart. Images published before then still mount it in their label; a repository's own mount at the same target replaces it.
+
+Until December 2026, `latex-distro` was `latex-sidecar` and `latex-runtime` was `latex-base`. Both old packages stay in the registry, unchanged, because repositories pin them by digest; they get no new builds. A repository moves to the new names with its next pin change, which also changes the mount's `image-subpath` from `opt/staging/TinyTeX` to `opt/TinyTeX`.
 
 **`latex-cv` is the deliberate exception**, the one image with TeX baked in. It
 predates the read-only mount and solved the same problem: a different revision
 can move a line break, and the CV repository's CI fails its resume past two
 pages, so that repository needs identical TeX on its machine and in CI, and
-pins `latex-cv` by digest. It copies the sidecar's TinyTeX rather than
+pins `latex-cv` by digest. It copies `latex-distro`'s TinyTeX rather than
 installing its own, makes the `bin/current` symlink at build time, runs only
-`tlmgr update --self` (package updates stay with the sidecar), and installs its
-own list. Never mount anything at `/opt/TinyTeX` on it: that would hide the baked TeX.
+`tlmgr update --self` (package updates stay with `latex-distro`), and installs
+its own list. Never mount anything at `/opt/TinyTeX` on it: that would hide the baked TeX.
 
 ### Updating LaTeX
 
 `scripts/update-latex.sh` is the one way TeX packages are updated: it dispatches
-from-scratch builds of `latex-sidecar` and `latex-base` on `main` (each
+from-scratch builds of `latex-distro` and `latex-runtime` on `main` (each
 cascades to `latex-cv`), waits for all three, pulls them, and prints the
 digests to pin. `--local` only pulls. Each repository then takes the new TeX as
 a one-line pin change.
 
-A new TeX Live year needs no change here: the next from-scratch sidecar build
-installs it, and `latex-cv` follows through the cascade (its `tlmgr update
---self` fails until then, loudly).
+A new TeX Live year needs no change here: the next from-scratch `latex-distro`
+build installs it, and `latex-cv` follows through the cascade (its `tlmgr
+update --self` fails until then, loudly).
 
 ## py-dsml and Google Colab
 
@@ -487,7 +489,7 @@ descendant's `ENV PATH` rather than overwriting it (see `py-dsml`, which prepend
    ```
    "postCreateCommand": "mkdir -p ~/.config/git && curl -fsSL https://gist.githubusercontent.com/mk-imagine/cf71d040d468af090a7fe65568470a09/raw/ignore -o ~/.config/git/ignore && git config --global core.excludesfile ~/.config/git/ignore"
    ```
-2. If the project uses LaTeX, mount the sidecar's TeX read-only, pinned by digest, add the `PATH` entry, and pull the pin in `initializeCommand` (README, "Interface contract for consuming devcontainers"). On an older image whose label still mounts the retired `latex-shared` volume, the config's mount at the same target replaces it.
+2. If the project uses LaTeX, mount `latex-distro`'s TeX read-only, pinned by digest, add the `PATH` entry, and pull the pin in `initializeCommand` (README, "Interface contract for consuming devcontainers"). On an older image whose label still mounts the retired `latex-shared` volume, the config's mount at the same target replaces it.
 3. Set `"remoteUser": "devuser"`.
 
 ## User inside containers
@@ -496,7 +498,7 @@ All images create `devuser` with UID 1000, the usual owner of a bind-mounted
 repository. R package installs run as `devuser` (site-library is
 chowned to it). Python installs run as root (pip into system site-packages).
 
-Every image that works on bind-mounted files (all but `latex-sidecar`,
+Every image that works on bind-mounted files (all but `latex-distro`,
 `playwright-egress` and `playwright-kpxc`, which mount nothing of the host's)
 **starts as root** and steps down in `/usr/local/bin/dev-entrypoint`:
 
@@ -526,7 +528,7 @@ What starting as root changes for callers:
 - A devcontainer whose config sets no `remoteUser` would open its terminals as
   root; the checklist above sets `"remoteUser": "devuser"`.
 
-The six standalone images (`py-sci-base`, `latex-base`, `plantuml`,
+The six standalone images (`py-sci-base`, `latex-runtime`, `plantuml`,
 `r-stats-base`, `py-torch-cuda`, `playwright-cli`) each keep a copy of
 `dev-entrypoint` and end with `ENV HOME`, `USER root` and the `ENTRYPOINT`.
 Setting `ENTRYPOINT` clears the base image's `CMD`, so each restates it. Their

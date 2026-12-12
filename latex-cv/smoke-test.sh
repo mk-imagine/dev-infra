@@ -8,7 +8,7 @@
 # The image's contract is TeX with nothing mounted: nothing is mounted at
 # /opt/TinyTeX here, so everything below runs on the baked TinyTeX.
 # It typesets with what the CV style loads (fontspec, ebgaramond, microtype
-# under XeLaTeX) and reads the PDF back with latex-base's poppler tools.
+# under XeLaTeX) and reads the PDF back with latex-runtime's poppler tools.
 set -eu
 
 # CI starts this script as root (--entrypoint /bin/sh). Re-run it through the
