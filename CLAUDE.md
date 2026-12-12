@@ -428,7 +428,7 @@ exists.
 
 TinyTeX is baked into the image at `/opt/staging/TinyTeX` during build, ready to use as it stands: the build makes the `bin/current` symlink to the arch-specific binary dir, and deletes TinyTeX's `TEXMFVAR = $TEXMFSYSVAR` so caches and generated fonts go to `~/.texlive<year>/texmf-var` wherever the tree is read-only. The entrypoint copies the tree to the mounted volume (`/opt/TinyTeX`) on first run, checks that `bin/current` resolves, and `chown`s the volume to UID 1000. The copy is idempotent — skipped if `/opt/TinyTeX/bin` already exists, which also means **a sidecar rebuild does not update an already-populated volume**; delete the volume and re-run to pick up new packages.
 
-Consuming devcontainers must mount `latex-shared` at `/opt/TinyTeX` and prepend `/opt/TinyTeX/bin/current` to `PATH`. Do not call `tinytex::install_tinytex()` or install system `texlive` in consuming images.
+Consuming devcontainers mount TeX at `/opt/TinyTeX` and prepend `/opt/TinyTeX/bin/current` to `PATH`: read-only from the sidecar pinned by digest (below), which is what the consumer repositories use, or from the `latex-shared` volume. Do not call `tinytex::install_tinytex()` or install system `texlive` in consuming images.
 
 **Or read-only from a pinned image.** A repository can pin the sidecar by digest
 and mount `opt/staging/TinyTeX` from it at `/opt/TinyTeX` (`--mount
@@ -502,7 +502,7 @@ descendant's `ENV PATH` rather than overwriting it (see `py-dsml`, which prepend
    ```
    "postCreateCommand": "mkdir -p ~/.config/git && curl -fsSL https://gist.githubusercontent.com/mk-imagine/cf71d040d468af090a7fe65568470a09/raw/ignore -o ~/.config/git/ignore && git config --global core.excludesfile ~/.config/git/ignore"
    ```
-2. If the project uses LaTeX, add the `latex-shared` volume mount and `PATH` entry (see "LaTeX sidecar design" above).
+2. If the project uses LaTeX, mount the sidecar's TeX read-only, pinned by digest, add the `PATH` entry, and pull the pin in `initializeCommand` (README, "Interface contract for consuming devcontainers"). On an image whose label mounts `latex-shared`, the config's mount at the same target replaces it.
 3. Set `"remoteUser": "devuser"`.
 
 ## User inside containers

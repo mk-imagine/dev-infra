@@ -585,8 +585,9 @@ CI runs.
 3. updates the volume in place: `tlmgr update --self --all`, then the sidecar's
    package list, which names packages split off upstream that `--all` skips
    (`nameref`). Packages a project installed into the volume itself stay;
-4. prints the new digests. The CV repository pins `latex-cv` by digest, so the new TeX
-   reaches it as a one-line pin change that its CI checks (page count included).
+4. prints the new digests. Repositories pin `latex-sidecar` (mounted read-only) or,
+   the CV repository, `latex-cv` by digest, so the new TeX reaches each as a
+   one-line pin change (the CV repository's CI checks it, page count included).
 
 `--local` skips the CI part, for a second machine once the images are published.
 
@@ -600,13 +601,17 @@ recreated when reopened, and reinstalls any extra packages its setup script adds
 
 ## Interface contract for consuming devcontainers
 
-Projects using these images need the following in `devcontainer.json`:
+Projects using these images need the following in `devcontainer.json`. TeX
+comes read-only from the sidecar, pinned by digest
+([Read-only from a pinned image](#read-only-from-a-pinned-image)):
 
-```json
+```jsonc
 {
     "image": "ghcr.io/mk-imagine/r-stats-psy:latest",
+    // Pulls the mounted image, which Docker never pulls itself.
+    "initializeCommand": "docker pull -q ghcr.io/mk-imagine/latex-sidecar@sha256:<digest>",
     "mounts": [
-        "source=latex-shared,target=/opt/TinyTeX,type=volume"
+        "type=image,source=ghcr.io/mk-imagine/latex-sidecar@sha256:<digest>,target=/opt/TinyTeX,image-subpath=opt/staging/TinyTeX"
     ],
     "remoteEnv": {
         "PATH": "/opt/TinyTeX/bin/current:${containerEnv:PATH}"
@@ -614,6 +619,15 @@ Projects using these images need the following in `devcontainer.json`:
     "remoteUser": "devuser"
 }
 ```
+
+Images whose label mounts `latex-shared` at `/opt/TinyTeX` (the `-latex`
+Python images, `py-dsml`) still take this: Dev Containers merges mounts by
+target, and the one in `devcontainer.json` wins. Dev Containers also reuses an
+existing container after `"mounts"` changes, so a repository that changes the pin
+should replace the container on open (an `initializeCommand` script that compares
+the container's mounts with the config, and pulls the pin). The older way, the
+`latex-shared` volume (`"source=latex-shared,target=/opt/TinyTeX,type=volume"`,
+filled by running the sidecar first), still works.
 
 The `current` symlink is architecture-agnostic — resolves to the correct binary directory for the host architecture.
 
