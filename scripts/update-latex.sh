@@ -17,8 +17,9 @@
 #      volume itself stay. tlmgr cannot update one TeX Live year from the next
 #      year's repository, so a volume on an older year stops here, naming the
 #      containers that hold it, until --recreate-volume repopulates it.
-#   5. Prints the digests to pin. Consumers that pin latex-cv (the CV repository) get
-#      the new TeX only when that pin changes, which their CI checks.
+#   5. Prints the digests to pin. Repositories that mount latex-sidecar read-only,
+#      or pin latex-cv (the CV repository), get the new TeX only when their pin
+#      changes; the CV repository's CI checks it.
 #
 # Usage: scripts/update-latex.sh [--local] [--recreate-volume]
 #
@@ -184,7 +185,7 @@ fi
 # Step 5: what to pin.
 # ---------------------------------------------------------------------------
 
-say "published digests (the CV repository pins latex-cv in its devcontainer.json):"
+say "published digests (repositories pin latex-sidecar, or latex-cv, in their devcontainer.json):"
 for image in latex-sidecar latex-base latex-cv; do
   printf '  %s\n' "$(docker image inspect --format '{{index .RepoDigests 0}}' "$REGISTRY/$image:latest")"
 done
