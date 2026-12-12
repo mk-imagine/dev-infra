@@ -1,18 +1,18 @@
 #!/bin/sh
 # update-latex.sh: bring every LaTeX image up to today's TeX Live.
 #
-# TeX package updates happen in one place: a from-scratch latex-sidecar build,
-# which installs TinyTeX and every package in latex-sidecar/latex_packages.txt
+# TeX package updates happen in one place: a from-scratch latex-distro build,
+# which installs TinyTeX and every package in latex-distro/latex_packages.txt
 # from today's TeX Live (a new TeX Live year included, once TinyTeX ships it).
 # This script:
 #
-#   1. Dispatches build-latex-sidecar.yml and build-latex-base.yml on main. A
+#   1. Dispatches build-latex-distro.yml and build-latex-runtime.yml on main. A
 #      manual run of either rebuilds from scratch, and both cascade to latex-cv.
 #   2. Waits for both, then for the latex-cv build they start.
 #   3. Pulls the new images.
-#   4. Prints the digests to pin. Repositories that mount latex-sidecar read-only,
-#      or pin latex-cv (the CV repository), get the new TeX only when their pin
-#      changes; the CV repository's CI checks it.
+#   4. Prints the digests to pin. Repositories that mount latex-distro
+#      read-only, or pin latex-cv (the CV repository), get the new TeX only
+#      when their pin changes; the CV repository's CI checks it.
 #
 # Usage: scripts/update-latex.sh [--local]
 #
@@ -78,15 +78,15 @@ if [ -z "$local_only" ]; then
   REPO=$(cd "$ROOT" && gh repo view --json nameWithOwner -q .nameWithOwner)
 
   cv_before=$(newest_run build-latex-cv.yml)
-  sidecar_before=$(newest_run build-latex-sidecar.yml)
-  base_before=$(newest_run build-latex-base.yml)
-  say "dispatching from-scratch builds of latex-sidecar and latex-base on main"
-  gh workflow run -R "$REPO" build-latex-sidecar.yml --ref main >/dev/null
-  gh workflow run -R "$REPO" build-latex-base.yml --ref main >/dev/null
-  run_sidecar=$(await_run build-latex-sidecar.yml "$sidecar_before")
-  run_base=$(await_run build-latex-base.yml "$base_before")
-  watch_run "$run_sidecar" "latex-sidecar"
-  watch_run "$run_base" "latex-base"
+  distro_before=$(newest_run build-latex-distro.yml)
+  runtime_before=$(newest_run build-latex-runtime.yml)
+  say "dispatching from-scratch builds of latex-distro and latex-runtime on main"
+  gh workflow run -R "$REPO" build-latex-distro.yml --ref main >/dev/null
+  gh workflow run -R "$REPO" build-latex-runtime.yml --ref main >/dev/null
+  run_distro=$(await_run build-latex-distro.yml "$distro_before")
+  run_runtime=$(await_run build-latex-runtime.yml "$runtime_before")
+  watch_run "$run_distro" "latex-distro"
+  watch_run "$run_runtime" "latex-runtime"
 
   # Each parent's trigger-children dispatched a latex-cv build as it finished.
   # The newer of the two started after both parents were published, so it is the
@@ -97,7 +97,7 @@ if [ -z "$local_only" ]; then
       --json databaseId -q "[.[] | select(.databaseId > $cv_before)] | length")
     [ "$count" -ge 2 ] && break
     tries=$((tries + 1))
-    [ "$tries" -lt 60 ] || fail "latex-sidecar and latex-base finished, but fewer than 2 latex-cv builds started"
+    [ "$tries" -lt 60 ] || fail "latex-distro and latex-runtime finished, but fewer than 2 latex-cv builds started"
     sleep 5
   done
   run_cv=$(gh run list -R "$REPO" --workflow build-latex-cv.yml --event workflow_dispatch --limit 10 \
@@ -109,7 +109,7 @@ fi
 # Step 3: pull.
 # ---------------------------------------------------------------------------
 
-for image in latex-sidecar latex-base latex-cv; do
+for image in latex-distro latex-runtime latex-cv; do
   say "pulling $REGISTRY/$image:latest"
   docker pull -q "$REGISTRY/$image:latest" >/dev/null
 done
@@ -118,7 +118,7 @@ done
 # Step 4: what to pin.
 # ---------------------------------------------------------------------------
 
-say "published digests (repositories pin latex-sidecar, or latex-cv, in their devcontainer.json):"
-for image in latex-sidecar latex-base latex-cv; do
+say "published digests (repositories pin latex-distro, or latex-cv, in their devcontainer.json):"
+for image in latex-distro latex-runtime latex-cv; do
   printf '  %s\n' "$(docker image inspect --format '{{index .RepoDigests 0}}' "$REGISTRY/$image:latest")"
 done

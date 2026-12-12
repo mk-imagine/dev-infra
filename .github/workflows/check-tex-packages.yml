@@ -3,21 +3,21 @@ name: Check TeX Live package names
 on:
   pull_request:
     paths:
-      - "latex-sidecar/latex_packages.txt"
+      - "latex-distro/latex_packages.txt"
       - "latex-cv/latex_packages.txt"
       - ".github/scripts/check-tex-packages.sh"
       - ".github/workflows/check-tex-packages.yml"
   push:
     branches: [main]
     paths:
-      - "latex-sidecar/latex_packages.txt"
+      - "latex-distro/latex_packages.txt"
       - "latex-cv/latex_packages.txt"
       - ".github/scripts/check-tex-packages.sh"
       - ".github/workflows/check-tex-packages.yml"
   # TeX Live changes with no commit here: l3backend was folded into l3kernel
-  # upstream between two sidecar builds. A weekly run finds that before the next
-  # build does. GitHub emails a scheduled run's failure to whoever last edited
-  # this cron line.
+  # upstream between two latex-distro builds. A weekly run finds that before the
+  # next build does. GitHub emails a scheduled run's failure to whoever last
+  # edited this cron line.
   schedule:
     - cron: "23 6 * * 1"
   workflow_dispatch:
@@ -34,8 +34,8 @@ jobs:
     steps:
       - uses: actions/checkout@v6
 
-      - name: Every package in latex-sidecar/latex_packages.txt exists in TeX Live
-        run: sh .github/scripts/check-tex-packages.sh latex-sidecar/latex_packages.txt
+      - name: Every package in latex-distro/latex_packages.txt exists in TeX Live
+        run: sh .github/scripts/check-tex-packages.sh latex-distro/latex_packages.txt
 
       - name: Every package in latex-cv/latex_packages.txt exists in TeX Live
         if: ${{ !cancelled() }}

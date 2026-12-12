@@ -1,25 +1,21 @@
-name: Build latex-sidecar
+name: Build latex-runtime
 
 on:
   push:
     branches: [main]
     paths:
-      - "latex-sidecar/**"
+      - "latex-runtime/**"
       # Changing this file changes how the image is built, so it has to build
       # too. Otherwise a broken workflow merges without ever running.
-      - ".github/workflows/build-latex-sidecar.yml"
+      - ".github/workflows/build-latex-runtime.yml"
   # Pull requests build and smoke-test both architectures but publish nothing:
   # the login, every push step, and the merge job are skipped for this event.
   pull_request:
     paths:
-      - "latex-sidecar/**"
-      - ".github/workflows/build-latex-sidecar.yml"
-  # A manual run rebuilds from scratch: TinyTeX and every package in
-  # latex_packages.txt are installed again from today's TeX Live, which is how
-  # TeX package updates reach the LaTeX images (scripts/update-latex.sh). A
-  # cached rebuild would republish the old TeX, or, across a TeX Live year,
-  # fail: tlmgr will not update one year's install from the next year's
-  # repository.
+      - "latex-runtime/**"
+      - ".github/workflows/build-latex-runtime.yml"
+  # A manual run rebuilds from scratch, so Debian's updates to the runtime
+  # packages reach the image with no commit here (scripts/update-latex.sh).
   workflow_dispatch:
 
 # A newer push to the same pull request replaces a run still in progress. Runs
@@ -30,7 +26,7 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
-  IMAGE: ghcr.io/mk-imagine/latex-sidecar
+  IMAGE: ghcr.io/mk-imagine/latex-runtime
 
 jobs:
   build:
@@ -80,7 +76,7 @@ jobs:
       - name: Build for smoke test
         uses: docker/build-push-action@v7
         with:
-          context: latex-sidecar
+          context: latex-runtime
           platforms: ${{ matrix.platform }}
           labels: ${{ steps.meta.outputs.labels }}
           load: true
@@ -89,20 +85,22 @@ jobs:
           no-cache: ${{ github.event_name == 'workflow_dispatch' }}
           # Scoped per image and platform, so neither the two legs nor two
           # images evict each other's layers.
-          cache-from: type=gha,scope=latex-sidecar-${{ matrix.platform }}
+          cache-from: type=gha,scope=latex-runtime-${{ matrix.platform }}
           # Pull requests read main's cache but never write to it. A PR's
           # entries are invisible to main yet count against the same 10GB
           # repository cap, where they would evict main's layers.
-          cache-to: ${{ github.event_name != 'pull_request' && format('type=gha,mode=max,scope=latex-sidecar-{0}', matrix.platform) || '' }}
+          cache-to: ${{ github.event_name != 'pull_request' && format('type=gha,mode=max,scope=latex-runtime-{0}', matrix.platform) || '' }}
 
-      # Runs latex-sidecar/smoke-test.sh with the staging tree mounted read-only
-      # from the image, the way repositories that pin the sidecar by digest get
-      # their TeX.
+      # Runs <image>/smoke-test.sh inside the image. The devcontainer.metadata
+      # label is passed in as an environment variable, because a label cannot be
+      # read from inside the container; it is empty for images without one.
       - name: Smoke test
         run: |
+          metadata=$(docker image inspect smoke-test:local --format '{{json .Config.Labels}}' \
+            | jq -r '.["devcontainer.metadata"] // ""')
           docker run --rm --entrypoint /bin/sh \
-            --mount type=image,source=smoke-test:local,target=/opt/TinyTeX,image-subpath=opt/staging/TinyTeX \
-            -v "$GITHUB_WORKSPACE/latex-sidecar/smoke-test.sh:/smoke-test.sh:ro" \
+            -e DEVCONTAINER_METADATA="$metadata" \
+            -v "$GITHUB_WORKSPACE/latex-runtime/smoke-test.sh:/smoke-test.sh:ro" \
             smoke-test:local /smoke-test.sh
 
       # Rebuilds from this runner's builder cache, so every layer pushed is a
@@ -112,13 +110,13 @@ jobs:
         if: github.event_name != 'pull_request'
         uses: docker/build-push-action@v7
         with:
-          context: latex-sidecar
+          context: latex-runtime
           platforms: ${{ matrix.platform }}
           labels: ${{ steps.meta.outputs.labels }}
           outputs: type=image,name=${{ env.IMAGE }},push-by-digest=true,name-canonical=true,push=true
           # On a fresh rebuild the GHA cache still holds the old layers under the
           # same keys, so read only the builder's own: the layers just tested.
-          cache-from: ${{ github.event_name != 'workflow_dispatch' && format('type=gha,scope=latex-sidecar-{0}', matrix.platform) || '' }}
+          cache-from: ${{ github.event_name != 'workflow_dispatch' && format('type=gha,scope=latex-runtime-{0}', matrix.platform) || '' }}
 
       # The artifact is the digest itself, carried as an empty file named after
       # it -- the merge job only needs the identifiers, not the images.

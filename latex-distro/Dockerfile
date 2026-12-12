@@ -56,13 +56,13 @@ RUN TLMGR="$(echo /home/devuser/.TinyTeX/bin/*/tlmgr)" && \
     grep -v -E '(\.universal-darwin|^[[:space:]]*$)' | \
     xargs "$TLMGR" install
 
-# Switch back to root to set up staging
+# Switch back to root to move TinyTeX into place
 USER root
 
-# Create staging directory and move TinyTeX there. Repositories mount this tree
-# read-only from a pinned image (--mount type=image,...,
-# image-subpath=opt/staging/TinyTeX), and latex-cv copies it, so it must work
-# as it stands, without being written to:
+# Move TinyTeX to /opt/TinyTeX, the same path it has where repositories mount
+# it read-only from a pinned image (--mount type=image,...,
+# image-subpath=opt/TinyTeX) and where latex-cv copies it. It must work as it
+# stands, without being written to:
 #
 # - bin/current points at the one architecture's binary directory
 #   (aarch64-linux or x86_64-linux), so consumers put /opt/TinyTeX/bin/current
@@ -73,14 +73,13 @@ USER root
 #   font database. Deleting the line restores TeX Live's default,
 #   ~/.texlive<year>/texmf-var. TEXMFCACHE still lists TEXMFSYSVAR first, so
 #   where the tree is writable (latex-cv's copy) the cache stays in it.
-RUN mkdir -p /opt/staging && \
-    mv /home/devuser/.TinyTeX /opt/staging/TinyTeX && \
-    set -- /opt/staging/TinyTeX/bin/*-linux && \
+RUN mv /home/devuser/.TinyTeX /opt/TinyTeX && \
+    set -- /opt/TinyTeX/bin/*-linux && \
     [ "$#" = 1 ] && [ -d "$1" ] && \
-    ln -s "$(basename "$1")" /opt/staging/TinyTeX/bin/current && \
-    grep -qx 'TEXMFVAR = \$TEXMFSYSVAR' /opt/staging/TinyTeX/texmf.cnf && \
-    sed -i '/^TEXMFVAR = \$TEXMFSYSVAR$/d' /opt/staging/TinyTeX/texmf.cnf && \
-    chown -R 1000:1000 /opt/staging/TinyTeX
+    ln -s "$(basename "$1")" /opt/TinyTeX/bin/current && \
+    grep -qx 'TEXMFVAR = \$TEXMFSYSVAR' /opt/TinyTeX/texmf.cnf && \
+    sed -i '/^TEXMFVAR = \$TEXMFSYSVAR$/d' /opt/TinyTeX/texmf.cnf && \
+    chown -R 1000:1000 /opt/TinyTeX
 
 # Nothing runs this image: repositories mount its tree, and latex-cv copies it.
 # It once copied the tree into a latex-shared volume on run; that volume is

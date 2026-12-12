@@ -1,7 +1,7 @@
 # Data-science / curriculum-authoring image.
 #
 # Parent is py-sci-jupyter-torch-latex, so the LaTeX devcontainer.metadata
-# LABEL (sidecar mount, PATH, VS Code extensions/settings) is inherited --
+# LABEL (latex-distro mount, PATH, VS Code extensions/settings) is inherited --
 # curriculum sources render to PDF/Beamer as well as .ipynb.
 #
 # Adds the notebook-authoring and execution stack that the parent chain
