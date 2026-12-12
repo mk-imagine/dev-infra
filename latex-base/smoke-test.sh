@@ -31,7 +31,7 @@ if [ "$inside $outside $count" = "0 0 4294967295" ]; then expect=1000; else expe
 [ "$HOME" = /home/devuser ] || fail "HOME is $HOME, expected /home/devuser"
 
 # Every tool the Dockerfile installs is on PATH.
-for tool in perl fc-cache gpg wget git python3 pdftoppm pdftocairo pdfinfo pdftotext; do
+for tool in perl fc-cache gpg wget git python3 pdftoppm pdftocairo pdfinfo pdftotext gs; do
   command -v "$tool" >/dev/null 2>&1 || fail "$tool is not on PATH"
 done
 
@@ -74,5 +74,19 @@ pdftotext "$tmp/t.pdf" - | grep -q smoke-test || fail "pdftotext did not extract
 pdftoppm -png -r 36 "$tmp/t.pdf" "$tmp/page" || fail "pdftoppm exited non-zero"
 set -- "$tmp"/page*.png
 [ -s "$1" ] || fail "pdftoppm produced no PNG"
+
+# Ghostscript converts an EPS file to PDF, as repstopdf from the mounted TeX asks
+# it to when pdfLaTeX includes an .eps figure. A missing library or font still
+# passes `command -v` above and fails here; pdftotext confirms the text arrived.
+cat > "$tmp/t.eps" <<'EPS'
+%!PS-Adobe-3.0 EPSF-3.0
+%%BoundingBox: 0 0 120 40
+/Helvetica findfont 12 scalefont setfont
+10 15 moveto (eps-smoke-test) show
+showpage
+EPS
+gs -q -dSAFER -dBATCH -dNOPAUSE -dEPSCrop -sDEVICE=pdfwrite -o "$tmp/eps.pdf" "$tmp/t.eps" \
+  || fail "Ghostscript could not convert an EPS file to PDF"
+pdftotext "$tmp/eps.pdf" - | grep -q eps-smoke-test || fail "the PDF Ghostscript wrote lacks the EPS file's text"
 
 echo "ok: latex-base"
