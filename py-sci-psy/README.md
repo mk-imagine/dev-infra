@@ -20,8 +20,9 @@ Added here:
 | `fonts-dejavu`, `fontconfig` (apt) | chromium ships no fonts; without one, labels export as tofu. |
 
 Plus the LaTeX `devcontainer.metadata` LABEL, so a consuming `devcontainer.json`
-inherits the `latex-shared` sidecar mount, the `PATH` extension, and the LaTeX
-VS Code extensions without repeating them.
+inherits the `PATH` extension and the LaTeX VS Code extensions without
+repeating them. The repository mounts the TeX itself (see the top-level README,
+"Interface contract for consuming devcontainers").
 
 ## What's deliberately absent
 

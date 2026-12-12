@@ -7,9 +7,9 @@
 #
 # The same command works locally against a `docker build -t latex-base:local`.
 #
-# It checks this image's own contract. TinyTeX is not in the image -- it arrives
-# through the latex-shared volume -- so nothing here compiles LaTeX; that is
-# latex-sidecar's smoke test.
+# It checks this image's own contract. TinyTeX is not in the image -- the
+# repository mounts it from latex-sidecar -- so nothing here compiles LaTeX;
+# that is latex-sidecar's smoke test.
 set -eu
 
 # CI starts this script as root (--entrypoint /bin/sh). Re-run it through the
@@ -21,7 +21,7 @@ fi
 
 fail() { echo "FAIL: $*" >&2; exit 1; }
 
-# The latex-shared volume is owned by UID 1000; any other UID cannot write to it.
+# devuser is UID 1000, the usual owner of a bind-mounted repository.
 # dev-entrypoint runs the command as devuser on a normal Docker host, and as root
 # under rootless Docker, where root is the host user who owns the mounted files
 # ("User inside containers" in CLAUDE.md).

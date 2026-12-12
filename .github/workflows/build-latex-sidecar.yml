@@ -95,23 +95,12 @@ jobs:
           # repository cap, where they would evict main's layers.
           cache-to: ${{ github.event_name != 'pull_request' && format('type=gha,mode=max,scope=latex-sidecar-{0}', matrix.platform) || '' }}
 
-      # Runs <image>/smoke-test.sh inside the image. The devcontainer.metadata
-      # label is passed in as an environment variable, because a label cannot be
-      # read from inside the container; it is empty for images without one.
+      # Runs latex-sidecar/smoke-test.sh with the staging tree mounted read-only
+      # from the image, the way repositories that pin the sidecar by digest get
+      # their TeX.
       - name: Smoke test
         run: |
-          metadata=$(docker image inspect smoke-test:local --format '{{json .Config.Labels}}' \
-            | jq -r '.["devcontainer.metadata"] // ""')
           docker run --rm --entrypoint /bin/sh \
-            -e DEVCONTAINER_METADATA="$metadata" \
-            -v "$GITHUB_WORKSPACE/latex-sidecar/smoke-test.sh:/smoke-test.sh:ro" \
-            smoke-test:local /smoke-test.sh
-
-      # The same test with the staging tree mounted read-only from the image,
-      # the way repositories that pin the sidecar by digest get their TeX.
-      - name: Smoke test, TeX mounted from the image
-        run: |
-          docker run --rm --entrypoint /bin/sh -e SMOKE_TEX=mount \
             --mount type=image,source=smoke-test:local,target=/opt/TinyTeX,image-subpath=opt/staging/TinyTeX \
             -v "$GITHUB_WORKSPACE/latex-sidecar/smoke-test.sh:/smoke-test.sh:ro" \
             smoke-test:local /smoke-test.sh

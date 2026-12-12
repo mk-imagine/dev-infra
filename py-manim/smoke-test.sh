@@ -6,7 +6,7 @@
 #     -v "$PWD/py-manim/smoke-test.sh:/smoke-test.sh:ro" <image> /smoke-test.sh
 #
 # Checks this image's layer only; its ancestors' tests cover what it inherits.
-# MathTex needs the latex-shared volume, which CI does not mount, so this
+# MathTex needs TeX mounted at /opt/TinyTeX, which CI does not mount, so this
 # renders a Text scene: that exercises Pango, Cairo and ffmpeg without TeX.
 # latex-sidecar's test covers manim's TeX path (latex -> DVI -> dvisvgm).
 set -eu
@@ -38,10 +38,10 @@ case ":$PATH:" in
   *) fail "/opt/TinyTeX/bin/current is not on PATH ($PATH)" ;;
 esac
 
-python3 - <<'PY' || fail "devcontainer.metadata label is missing or does not mount latex-shared"
+python3 - <<'PY' || fail "devcontainer.metadata label is missing, or mounts something"
 import json, os
 entry = json.loads(os.environ.get("DEVCONTAINER_METADATA") or "null")[0]
-assert any("source=latex-shared" in m and "target=/opt/TinyTeX" in m for m in entry["mounts"]), entry.get("mounts")
+assert not entry.get("mounts"), entry.get("mounts")
 assert entry["remoteEnv"]["PATH"].startswith("/opt/TinyTeX/bin/current:"), entry["remoteEnv"]
 PY
 

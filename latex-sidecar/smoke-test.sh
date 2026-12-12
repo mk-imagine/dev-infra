@@ -1,40 +1,25 @@
 #!/bin/sh
-# Smoke test for latex-sidecar. CI runs it twice inside the freshly built image,
-# before anything is published, once per way consumers get TeX:
+# Smoke test for latex-sidecar. CI runs it inside the freshly built image,
+# before anything is published, with the staging tree mounted read-only from
+# the image, as repositories that pin the sidecar by digest mount it:
 #
-#   # 1. The latex-shared volume, filled by the entrypoint.
 #   docker run --rm --entrypoint /bin/sh \
-#     -v "$PWD/latex-sidecar/smoke-test.sh:/smoke-test.sh:ro" <image> /smoke-test.sh
-#
-#   # 2. The staging tree mounted read-only from the image, as repositories
-#   #    that pin the sidecar by digest mount it.
-#   docker run --rm --entrypoint /bin/sh -e SMOKE_TEX=mount \
 #     --mount type=image,source=<image>,target=/opt/TinyTeX,image-subpath=opt/staging/TinyTeX \
 #     -v "$PWD/latex-sidecar/smoke-test.sh:/smoke-test.sh:ro" <image> /smoke-test.sh
 #
-# The first runs as root against the anonymous volume Docker creates for the
-# Dockerfile's VOLUME /opt/TinyTeX -- the same empty volume a consumer's first
-# run sees. Both compile one document per way consumers use TeX.
+# It compiles one document per way consumers use TeX.
 set -eu
 
 fail() { echo "FAIL: $*" >&2; exit 1; }
 
-if [ "${SMOKE_TEX:-volume}" = mount ]; then
-  [ -x /opt/TinyTeX/bin/current/latexmk ] || fail "bin/current does not resolve to TinyTeX's binaries in the mounted tree"
-  if touch /opt/TinyTeX/.write-test 2>/dev/null; then
-    fail "/opt/TinyTeX is writable; expected the read-only image mount"
-  fi
-else
-  # Populate the volume exactly as a consumer's initializeCommand does.
-  /usr/local/bin/entrypoint.sh >/dev/null || fail "entrypoint.sh failed"
-  [ -x /opt/TinyTeX/bin/current/latexmk ] || fail "bin/current does not resolve to TinyTeX's binaries"
-  owner=$(stat -c %u /opt/TinyTeX)
-  [ "$owner" = 1000 ] || fail "volume owned by UID $owner, expected 1000"
+[ -x /opt/TinyTeX/bin/current/latexmk ] || fail "bin/current does not resolve to TinyTeX's binaries in the mounted tree"
+if touch /opt/TinyTeX/.write-test 2>/dev/null; then
+  fail "/opt/TinyTeX is writable; expected the read-only image mount"
 fi
 
 export PATH="/opt/TinyTeX/bin/current:$PATH"
 
-# tlmgr ships in the volume, and every consumer's on-demand install goes through it.
+# tlmgr ships in the tree; latex-cv installs its own list with it.
 tlmgr --version >/dev/null 2>&1 || fail "tlmgr does not run"
 
 tmp=$(mktemp -d)
@@ -139,4 +124,4 @@ latex -interaction=nonstopmode -halt-on-error manim.tex >manim.log 2>&1 \
 dvisvgm --no-fonts manim.dvi -o manim.svg >/dev/null 2>&1 || fail "dvisvgm could not convert the DVI"
 grep -q '<svg' manim.svg || fail "dvisvgm did not produce an SVG"
 
-echo "ok: latex-sidecar (${SMOKE_TEX:-volume})"
+echo "ok: latex-sidecar"

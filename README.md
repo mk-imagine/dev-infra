@@ -8,14 +8,14 @@ All images live under `ghcr.io/mk-imagine/`:
 
 | Image | Description | Source |
 |-------|-------------|--------|
-| [`latex-sidecar`](#latex-sidecar) | TinyTeX init container — populates `latex-shared` volume | `latex-sidecar/` |
-| [`latex-base`](#latex-base) | Minimal Debian runtime for building LaTeX from `latex-shared` | `latex-base/` |
-| [`latex-cv`](#latex-cv) | `latex-base` with the sidecar's TinyTeX baked in, plus EB Garamond and microtype — for the CV repo, no volume | `latex-cv/` |
+| [`latex-sidecar`](#latex-sidecar) | TinyTeX that repositories mount read-only, pinned by digest | `latex-sidecar/` |
+| [`latex-base`](#latex-base) | Minimal Debian runtime for building LaTeX with the sidecar's TeX mounted | `latex-base/` |
+| [`latex-cv`](#latex-cv) | `latex-base` with the sidecar's TinyTeX baked in, plus EB Garamond and microtype — for the CV repo, nothing mounted | `latex-cv/` |
 | [`r-stats-base`](#r-stats-base) | R 4.5.2, pandoc 3.9, radian, core R packages | `r-stats-base/` |
 | [`r-stats-psy`](#r-stats-psy) | Base + psychology statistics R packages | `r-stats-psy/` |
 | [`py-sci-base`](#py-sci-base) | Python 3.13, numpy, pandas, openpyxl, system essentials | `py-sci-base/` |
 | [`py-sci-jupyter`](#py-sci-jupyter) | Base + ipython, ipywidgets, ipykernel | `py-sci-jupyter/` |
-| [`py-manim`](#py-manim) | Jupyter + manim, cairo/pango/ffmpeg; LaTeX via `latex-shared` | `py-manim/` |
+| [`py-manim`](#py-manim) | Jupyter + manim, cairo/pango/ffmpeg; LaTeX from the mounted sidecar | `py-manim/` |
 | [`py-sci-jupyter-ml`](#py-sci-jupyter-ml) | Jupyter + scikit-learn, scikit-optimize, optuna | `py-sci-jupyter-ml/` |
 | [`py-sci-jupyter-torch`](#py-sci-jupyter-torch) | ML + torch, torchvision, torchaudio | `py-sci-jupyter-torch/` |
 | [`py-sci-jupyter-torch-latex`](#py-sci-jupyter-torch-latex) | Torch + LaTeX devcontainer metadata (no packages) | `py-sci-jupyter-torch-latex/` |
@@ -35,7 +35,7 @@ Each image's full dependency list, including packages inherited from parent imag
 
 #### `latex-sidecar`
 
-> Standalone init container (Debian 12 slim). Populates the `latex-shared` volume with TinyTeX, or lends it read-only to a repository that pins the image by digest ([Read-only from a pinned image](#read-only-from-a-pinned-image)).
+> Standalone image (Debian 12 slim) that carries TinyTeX at `/opt/staging/TinyTeX`, for a repository to mount read-only, pinned by digest ([Read-only from a pinned image](#read-only-from-a-pinned-image)). Nothing runs it.
 
 **System packages:** wget, perl, ca-certificates, xz-utils, gnupg, libfontconfig1, fontconfig
 
@@ -64,7 +64,7 @@ Each image's full dependency list, including packages inherited from parent imag
 
 #### `latex-base`
 
-> Standalone runtime image (Debian 12 slim). Minimal companion to `latex-sidecar`: the sidecar **populates** the `latex-shared` volume; `latex-base` is the smallest base that **builds** LaTeX from it. Mount `latex-shared` at `/opt/TinyTeX` — `PATH` already points at `/opt/TinyTeX/bin/current`. Includes a `devuser` (UID 1000) matching the volume's ownership.
+> Standalone runtime image (Debian 12 slim). Minimal companion to `latex-sidecar`: the smallest base that **builds** LaTeX with the sidecar's TeX mounted read-only at `/opt/TinyTeX` — `PATH` already points at `/opt/TinyTeX/bin/current`. Includes a `devuser` (UID 1000).
 
 **System packages (apt):** perl, libfontconfig1, fontconfig, gnupg, wget, ca-certificates, git, python3, poppler-utils
 
@@ -72,29 +72,20 @@ Each image's full dependency list, including packages inherited from parent imag
 |---------|-----------------|
 | perl | `latexmk` is a Perl script |
 | libfontconfig1 | XeLaTeX/LuaLaTeX fail to start without it (fontspec / OpenType) |
-| fontconfig | `fc-cache` for fonts installed into the volume |
-| gnupg | `tlmgr` verified downloads |
+| fontconfig | font lookup for XeLaTeX and LuaLaTeX (`fc-cache`) |
+| gnupg | `tlmgr` verified downloads (`latex-cv` installs its own packages) |
 | wget, ca-certificates | `tlmgr` package downloads over HTTPS |
 | git | devcontainer / source hygiene |
 | python3 | utility scripts (e.g. aux-file cleanup) |
 | poppler-utils | reading the built PDF back: `pdftoppm`/`pdftocairo` render pages to PNG, `pdfinfo` reports page count and size, `pdftotext` makes the text greppable. LaTeX exits 0 on plenty of visually broken output, and TinyTeX ships nothing that can inspect a PDF. |
 
-> **`tlmgr` lives in the volume, not in this image.** It ships inside TinyTeX, so
-> its version is whatever `latex-sidecar` baked in when the volume was first
-> populated — nothing in `latex-base` can update it. Because the tlnet repo keeps
-> moving while a populated volume does not, a volume that drifts far enough will
-> fail every on-demand install with `tlmgr itself needs to be updated ...
-> Terminating`. The sidecar runs `tlmgr update --self --all` at build time, so
-> freshly populated volumes are current. Recover a drifted volume in place with
-> `tlmgr update --self`, or delete it and re-run the sidecar to repopulate.
-
-> **No baked TeX.** TinyTeX lives entirely in the `latex-shared` volume — do not `apt install texlive` here. Projects needing packages beyond the sidecar's list install them on demand with `tlmgr install <pkg>` (into the mounted volume). A repository that mounts the TeX read-only from the image cannot; the package goes in the sidecar's list instead.
+> **No baked TeX.** TinyTeX comes from the mounted sidecar — do not `apt install texlive` here. The mount is read-only, so a package the documents need goes in the sidecar's list (`latex-sidecar/latex_packages.txt`) and reaches each repository as a new pin.
 
 ---
 
 #### `latex-cv`
 
-> Parents: `latex-base` (the runtime) and `latex-sidecar` (the TeX, copied from its `/opt/staging/TinyTeX`). The one LaTeX image with TeX baked in, for a separate, private repository's CV and resume: a volume keeps whatever package revisions it was filled with, and the resume's two-page limit, which its CI checks, needs that machine and CI to typeset with identical TeX. The consumer pins this image by digest, so an update reaches it only as a pin change its CI can check. **Do not mount `latex-shared` on it**: a volume at `/opt/TinyTeX` hides the baked TeX.
+> Parents: `latex-base` (the runtime) and `latex-sidecar` (the TeX, copied from its `/opt/staging/TinyTeX`). The one LaTeX image with TeX baked in, for a separate, private repository's CV and resume, whose CI typesets in the same image: the resume's two-page limit needs identical TeX on that machine and in CI. The consumer pins this image by digest, so an update reaches it only as a pin change its CI can check. **Mount nothing at `/opt/TinyTeX` on it**: a mount there hides the baked TeX.
 
 **LaTeX packages (via tlmgr), added to the sidecar's:** ebgaramond, microtype
 
@@ -128,7 +119,7 @@ Each image's full dependency list, including packages inherited from parent imag
 
 > Parent: `r-stats-base`. Adds psychology and statistics R packages.
 >
-> **Volume dependency:** Consuming devcontainers should mount the `latex-shared` volume (from `latex-sidecar`) for LaTeX/PDF rendering.
+> **TeX:** consuming devcontainers mount the sidecar's TeX read-only at `/opt/TinyTeX` for PDF rendering ([Interface contract](#interface-contract-for-consuming-devcontainers)).
 
 **Inherited from `r-stats-base`:** all system packages, tools (Pandoc, radian), and R packages listed above.
 
@@ -174,9 +165,9 @@ Each image's full dependency list, including packages inherited from parent imag
 
 **Additional Python packages:** manim (pulls scipy, pycairo, manimpango, moderngl, networkx, pillow, rich, svgelements, skia-pathops, av)
 
-**Image metadata:** `latex-shared` volume at `/opt/TinyTeX`; `/opt/TinyTeX/bin/current` prepended to `PATH`; Python and Jupyter extensions. The LaTeX Workshop extensions carried by `py-sci-jupyter-torch-latex` are omitted — manim invokes `latex` internally, so it needs the binaries but not a `.tex` editing IDE.
+**Image metadata:** `/opt/TinyTeX/bin/current` prepended to `PATH`; Python and Jupyter extensions. The LaTeX Workshop extensions carried by `py-sci-jupyter-torch-latex` are omitted — manim invokes `latex` internally, so it needs the binaries but not a `.tex` editing IDE.
 
-**Requires the `latex-shared` volume** for `Tex`/`MathTex`. The pipeline is `latex` → `.dvi` → `dvisvgm` → SVG, which depends on `standalone`, `dvisvgm` and `babel-english` in `latex-sidecar`. Scenes using only geometry render without the volume mounted.
+**Requires the sidecar's TeX mounted at `/opt/TinyTeX`** for `Tex`/`MathTex`. The pipeline is `latex` → `.dvi` → `dvisvgm` → SVG, which depends on `standalone`, `dvisvgm` and `babel-english` in `latex-sidecar`. Scenes using only geometry render without it.
 
 ---
 
@@ -208,13 +199,13 @@ Each image's full dependency list, including packages inherited from parent imag
 
 #### `py-sci-jupyter-torch-latex`
 
-> Parent: `py-sci-jupyter-torch`. Adds no packages — bakes LaTeX devcontainer configuration into a `devcontainer.metadata` LABEL, inherited by any consuming `devcontainer.json`. Pairs with the `latex-sidecar` volume.
+> Parent: `py-sci-jupyter-torch`. Adds no packages — bakes LaTeX devcontainer configuration into a `devcontainer.metadata` LABEL, inherited by any consuming `devcontainer.json`. Pairs with the sidecar's TeX, which the consuming repository mounts at `/opt/TinyTeX`.
 
 **Inherited:** the full `py-sci-*` chain (see `py-sci-jupyter-torch`)
 
 **Additional Python packages:** none
 
-**Image metadata:** `latex-shared` volume at `/opt/TinyTeX`; `/opt/TinyTeX/bin/current` prepended to `PATH`; LaTeX Workshop extensions and settings
+**Image metadata:** `/opt/TinyTeX/bin/current` prepended to `PATH`; LaTeX Workshop extensions and settings. The repository mounts the TeX itself.
 
 ---
 
@@ -250,7 +241,7 @@ Each image's full dependency list, including packages inherited from parent imag
 
 #### `py-sci-psy`
 
-> Parent: `py-sci-base`. Psychology-research image — numpy/pandas modelling plus plotly figures destined for LaTeX. Script-driven, so no Jupyter layer. Carries a copy of the LaTeX `devcontainer.metadata` LABEL (mount `latex-shared` at `/opt/TinyTeX`).
+> Parent: `py-sci-base`. Psychology-research image — numpy/pandas modelling plus plotly figures destined for LaTeX. Script-driven, so no Jupyter layer. Carries a copy of the LaTeX `devcontainer.metadata` LABEL (`/opt/TinyTeX/bin/current` on `PATH`; the repository mounts the TeX).
 
 **System packages (apt):** chromium, fonts-dejavu, fontconfig
 
@@ -518,11 +509,13 @@ when the pins or their generator change and weekly.
 
 ## LaTeX Sidecar
 
-LaTeX installations (TinyTeX/TeX Live) are 500MB+. Instead of duplicating them in every image, a sidecar init container populates a shared Docker named volume.
+LaTeX installations (TinyTeX/TeX Live) are 500MB+. Instead of duplicating them
+in every image, `latex-sidecar` carries one TinyTeX tree, and each repository
+mounts it read-only from the image, pinned by digest.
 
 ```
-                    Docker Named Volume: latex-shared
-                         mounted at /opt/TinyTeX
+          latex-sidecar@sha256:<digest>, its opt/staging/TinyTeX
+                  mounted read-only at /opt/TinyTeX
                 ┌──────────┬──────────┬──────────┐
            ┌────▼───┐ ┌────▼───┐ ┌───▼────┐ ┌───▼──────┐
            │ course │ │ course │ │  Manim │ │ Jupyter  │
@@ -530,32 +523,14 @@ LaTeX installations (TinyTeX/TeX Live) are 500MB+. Instead of duplicating them i
            └────────┘ └────────┘ └────────┘ └──────────┘
 ```
 
-### One-time setup (local)
-
-```bash
-docker pull ghcr.io/mk-imagine/latex-sidecar:latest
-docker run --rm -v latex-shared:/opt/TinyTeX ghcr.io/mk-imagine/latex-sidecar:latest
-```
-
-The init container is idempotent — safe to re-run if the volume is already populated.
-
-### Volume lifecycle
-
-| Operation | Command |
-|-----------|---------|
-| First-time setup | `docker run --rm -v latex-shared:/opt/TinyTeX ghcr.io/mk-imagine/latex-sidecar:latest` |
-| Repopulate after deletion | Same as above |
-| Update every TeX package (images and this volume) | `scripts/update-latex.sh` |
-| Move the volume to a new TeX Live year | `scripts/update-latex.sh --recreate-volume` |
-| Install a package | `tlmgr install <pkg>` from any running container (volume only; see below) |
-| List installed packages | `tlmgr list --only-installed` |
-| Inspect volume | `docker volume inspect latex-shared` |
+This replaced the `latex-shared` named volume the sidecar used to fill (retired
+December 2026): each machine filled it once and never refreshed it, so machines
+drifted apart and packages added to the sidecar never arrived.
 
 ### Read-only from a pinned image
 
-A repository can instead pin the sidecar by digest and mount its TeX straight
-from the image, read-only: nothing to fill, and nothing that drifts from what
-CI runs.
+A repository pins the sidecar by digest and mounts its TeX straight from the
+image, read-only: nothing to fill, and nothing that drifts from what CI runs.
 
 ```jsonc
 "mounts": [
@@ -570,34 +545,28 @@ CI runs.
   every package such a repository's documents load.
 - Caches and generated fonts go to `~/.texlive<year>/texmf-var` in the
   container's home.
+- List what is installed with
+  `docker run --rm <ref> /opt/staging/TinyTeX/bin/current/tlmgr list --only-installed`.
 - Rootless Docker 29.1.3 (Ubuntu 26.04's `docker.io`) failed to mount a digest
   reference ("file name too long"); Docker's own 29.10.1 mounts it.
 
 ### Updating LaTeX
 
-`scripts/update-latex.sh` brings every LaTeX image, and this machine's
-`latex-shared` volume, up to today's TeX Live. It runs on the host with `gh` and
-`docker` and installs nothing:
+`scripts/update-latex.sh` brings every LaTeX image up to today's TeX Live. It
+runs on the host with `gh` and `docker` and installs nothing:
 
 1. dispatches from-scratch builds of `latex-sidecar` and `latex-base` on `main`
    and waits for them and for the `latex-cv` build they cascade to;
 2. pulls the three images;
-3. updates the volume in place: `tlmgr update --self --all`, then the sidecar's
-   package list, which names packages split off upstream that `--all` skips
-   (`nameref`). Packages a project installed into the volume itself stay;
-4. prints the new digests. Repositories pin `latex-sidecar` (mounted read-only) or,
+3. prints the new digests. Repositories pin `latex-sidecar` (mounted read-only) or,
    the CV repository, `latex-cv` by digest, so the new TeX reaches each as a
    one-line pin change (the CV repository's CI checks it, page count included).
 
 `--local` skips the CI part, for a second machine once the images are published.
 
 **A new TeX Live year** (spring, once TinyTeX ships it) arrives the same way: the
-from-scratch sidecar build installs it. Only the volume cannot follow in place,
-because `tlmgr` will not update one year's install from the next year's
-repository. The script stops, names the containers that use the volume (Docker
-will not delete a volume a container holds, even a stopped one), and
-`--recreate-volume` repopulates it once they are removed. A devcontainer is
-recreated when reopened, and reinstalls any extra packages its setup script adds.
+from-scratch sidecar build installs it, and each repository takes it with its
+next pin.
 
 ## Interface contract for consuming devcontainers
 
@@ -620,14 +589,13 @@ comes read-only from the sidecar, pinned by digest
 }
 ```
 
-Images whose label mounts `latex-shared` at `/opt/TinyTeX` (the `-latex`
-Python images, `py-dsml`) still take this: Dev Containers merges mounts by
-target, and the one in `devcontainer.json` wins. Dev Containers also reuses an
-existing container after `"mounts"` changes, so a repository that changes the pin
-should replace the container on open (an `initializeCommand` script that compares
-the container's mounts with the config, and pulls the pin). The older way, the
-`latex-shared` volume (`"source=latex-shared,target=/opt/TinyTeX,type=volume"`,
-filled by running the sidecar first), still works.
+Images published before December 2026 (a pinned older `py-dsml`, say) still
+mount the retired `latex-shared` volume in their label. They take this too:
+Dev Containers merges mounts by target, and the one in `devcontainer.json`
+wins. Dev Containers also reuses an existing container after `"mounts"`
+changes, so a repository that changes the pin should replace the container on
+open (an `initializeCommand` script that compares the container's mounts with
+the config, and pulls the pin).
 
 The `current` symlink is architecture-agnostic — resolves to the correct binary directory for the host architecture.
 

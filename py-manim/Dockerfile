@@ -6,9 +6,10 @@
 # The Jupyter layer costs three pure-Python packages; the torch images below it
 # would add a multi-GB stack this image never imports.
 #
-# LaTeX comes from the `latex-shared` volume, not from packages here. Manim's
-# Tex/MathTex path is `latex` -> .dvi -> `dvisvgm` -> SVG, so the volume must
-# provide standalone, dvisvgm and babel-english (see latex-sidecar).
+# LaTeX comes from the latex-sidecar image, mounted read-only at /opt/TinyTeX
+# by the consuming repository, not from packages here. Manim's Tex/MathTex path
+# is `latex` -> .dvi -> `dvisvgm` -> SVG, so the sidecar must provide
+# standalone, dvisvgm and babel-english (see latex-sidecar).
 
 FROM ghcr.io/mk-imagine/py-sci-jupyter:latest
 
@@ -37,11 +38,11 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 COPY requirements.txt /tmp/
 RUN pip install --no-cache-dir -r /tmp/requirements.txt
 
-# Mount the sidecar volume and put TinyTeX on PATH. The LaTeX-authoring VS Code
+# Put TinyTeX on PATH; the repository mounts it. The LaTeX-authoring VS Code
 # extensions carried by py-sci-jupyter-torch-latex are intentionally omitted:
 # manim invokes latex internally, so the binaries are needed but a .tex editing
 # IDE is not.
-LABEL devcontainer.metadata='[{"mounts":["source=latex-shared,target=/opt/TinyTeX,type=volume"],"remoteEnv":{"PATH":"/opt/TinyTeX/bin/current:${containerEnv:PATH}"},"customizations":{"vscode":{"extensions":["ms-python.python","ms-toolsai.jupyter"]}}}]'
+LABEL devcontainer.metadata='[{"remoteEnv":{"PATH":"/opt/TinyTeX/bin/current:${containerEnv:PATH}"},"customizations":{"vscode":{"extensions":["ms-python.python","ms-toolsai.jupyter"]}}}]'
 
 # Also set PATH in the image itself so `docker run` works without a devcontainer.
 ENV PATH="/opt/TinyTeX/bin/current:${PATH}"

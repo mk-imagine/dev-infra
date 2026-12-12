@@ -1,10 +1,9 @@
 # latex-cv — LaTeX with TeX baked in, for a separate, private repository's CV
 # and resume ("the CV repository" below).
 #
-# Every other LaTeX image here runs TinyTeX from the latex-shared volume. A
-# volume is filled once and then keeps whatever versions it was filled with, so
-# a laptop's volume and a CI runner's fresh one can hold different package
-# revisions, and a different revision can move a line break. The resume has a
+# Every other LaTeX image here runs the sidecar's TinyTeX, mounted read-only.
+# This one predates that mount and bakes the TeX in instead, for the same
+# reason: a different package revision can move a line break. The resume has a
 # hard two-page limit that its CI checks, so that repository needs its machine
 # and its CI to typeset with identical TeX. Here the TeX is part of the image,
 # and the consumer pins the image by digest: both run the same bytes, and an
@@ -12,7 +11,7 @@
 #
 # The TinyTeX is the sidecar's, copied rather than installed (same installer,
 # same package list), plus the packages in latex_packages.txt. Do NOT mount
-# latex-shared on this image: a volume at /opt/TinyTeX hides the baked TeX.
+# anything at /opt/TinyTeX on this image: it would hide the baked TeX.
 #
 # Two parents, so both cascade here: latex-sidecar (the TeX) and latex-base (the
 # runtime, which ends as root and steps down in dev-entrypoint).
@@ -20,15 +19,15 @@ FROM ghcr.io/mk-imagine/latex-sidecar:latest AS tinytex
 
 FROM ghcr.io/mk-imagine/latex-base:latest
 
-# COPY --from sets root ownership unless told otherwise. devuser owns it, as the
-# sidecar's entrypoint makes it own the volume, so tlmgr below runs as devuser.
+# COPY --from sets root ownership unless told otherwise. devuser owns it, so
+# tlmgr below runs as devuser.
 COPY --from=tinytex --chown=1000:1000 /opt/staging/TinyTeX /opt/TinyTeX
 COPY latex_packages.txt /tmp/latex-packages.txt
 
 USER devuser
 
-# latex-base puts /opt/TinyTeX/bin/current on PATH; the sidecar's entrypoint
-# makes that symlink in the volume, so here it is made once, at build time.
+# latex-base puts /opt/TinyTeX/bin/current on PATH; the sidecar's tree carries
+# that symlink, and it is checked here, at build time.
 #
 # `tlmgr update --self` updates tlmgr alone, not the sidecar's packages: TeX
 # package updates happen in one place, the sidecar (scripts/update-latex.sh

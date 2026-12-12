@@ -59,10 +59,10 @@ RUN TLMGR="$(echo /home/devuser/.TinyTeX/bin/*/tlmgr)" && \
 # Switch back to root to set up staging
 USER root
 
-# Create staging directory and move TinyTeX there. Consumers either copy this
-# tree into the latex-shared volume (entrypoint.sh) or mount it read-only from
-# a pinned image (--mount type=image,...,image-subpath=opt/staging/TinyTeX), so
-# it must work as it stands, without being written to:
+# Create staging directory and move TinyTeX there. Repositories mount this tree
+# read-only from a pinned image (--mount type=image,...,
+# image-subpath=opt/staging/TinyTeX), and latex-cv copies it, so it must work
+# as it stands, without being written to:
 #
 # - bin/current points at the one architecture's binary directory
 #   (aarch64-linux or x86_64-linux), so consumers put /opt/TinyTeX/bin/current
@@ -71,8 +71,8 @@ USER root
 #   caches and generated fonts inside the tree. On a read-only mount LuaLaTeX
 #   then fails ("Fatal error occurred"): luaotfload has nowhere to write its
 #   font database. Deleting the line restores TeX Live's default,
-#   ~/.texlive<year>/texmf-var. TEXMFCACHE still lists TEXMFSYSVAR first, so a
-#   writable volume keeps holding the shared cache.
+#   ~/.texlive<year>/texmf-var. TEXMFCACHE still lists TEXMFSYSVAR first, so
+#   where the tree is writable (latex-cv's copy) the cache stays in it.
 RUN mkdir -p /opt/staging && \
     mv /home/devuser/.TinyTeX /opt/staging/TinyTeX && \
     set -- /opt/staging/TinyTeX/bin/*-linux && \
@@ -82,15 +82,6 @@ RUN mkdir -p /opt/staging && \
     sed -i '/^TEXMFVAR = \$TEXMFSYSVAR$/d' /opt/staging/TinyTeX/texmf.cnf && \
     chown -R 1000:1000 /opt/staging/TinyTeX
 
-# Prepare the target volume mount point
-RUN mkdir -p /opt/TinyTeX && \
-    chown 1000:1000 /opt/TinyTeX
-
-# Copy the entrypoint script
-COPY entrypoint.sh /usr/local/bin/entrypoint.sh
-RUN chmod +x /usr/local/bin/entrypoint.sh
-
-# The volume will be mounted at /opt/TinyTeX
-VOLUME /opt/TinyTeX
-
-ENTRYPOINT ["/usr/local/bin/entrypoint.sh"]
+# Nothing runs this image: repositories mount its tree, and latex-cv copies it.
+# It once copied the tree into a latex-shared volume on run; that volume is
+# retired (each machine filled it once and never refreshed it).

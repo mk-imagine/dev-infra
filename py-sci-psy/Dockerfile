@@ -59,7 +59,7 @@ ENV BROWSER_PATH=/usr/bin/chromium
 # while `import` succeeds. Same reasoning as py-dsml and py-torch-cuda.
 ENV PATH="/home/devuser/.local/bin:${PATH}"
 
-LABEL devcontainer.metadata='[{"mounts":["source=latex-shared,target=/opt/TinyTeX,type=volume"],"remoteEnv":{"PATH":"/opt/TinyTeX/bin/current:${containerEnv:PATH}"},"customizations":{"vscode":{"extensions":["James-Yu.latex-workshop","tecosaur.latex-utilities"],"settings":{"latex-workshop.latex.outDir":"%DIR%/build","latex-workshop.latex.autoBuild.run":"onFileChange","latex-workshop.latex.recipe.default":"latexmk (latexmk)","latex-workshop.view.pdf.viewer":"tab","latex-workshop.latex.clean.subfolder.enabled":true,"latex-workshop.latex.autoClean.run":"onFailed","latex-workshop.message.update.show":false}}}}]'
+LABEL devcontainer.metadata='[{"remoteEnv":{"PATH":"/opt/TinyTeX/bin/current:${containerEnv:PATH}"},"customizations":{"vscode":{"extensions":["James-Yu.latex-workshop","tecosaur.latex-utilities"],"settings":{"latex-workshop.latex.outDir":"%DIR%/build","latex-workshop.latex.autoBuild.run":"onFileChange","latex-workshop.latex.recipe.default":"latexmk (latexmk)","latex-workshop.view.pdf.viewer":"tab","latex-workshop.latex.clean.subfolder.enabled":true,"latex-workshop.latex.autoClean.run":"onFailed","latex-workshop.message.update.show":false}}}}]'
 
 # Start as root, like py-sci-base: its dev-entrypoint steps down at run time.
 USER root

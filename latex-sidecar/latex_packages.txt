@@ -1,6 +1,6 @@
 # =============================================================================
 # TeX Live Package List for latex-sidecar
-# Installed into the latex-shared volume via tlmgr.
+# Installed into the image's TinyTeX via tlmgr; repositories mount it read-only.
 # Comments and blank lines are stripped at install time by the Dockerfile.
 # Architecture-specific packages (e.g. .aarch64-linux) are auto-resolved
 # by tlmgr and do not need to be listed here.

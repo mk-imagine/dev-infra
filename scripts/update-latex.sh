@@ -1,6 +1,5 @@
 #!/bin/sh
-# update-latex.sh: bring every LaTeX image, and this machine's latex-shared
-# volume, up to today's TeX Live.
+# update-latex.sh: bring every LaTeX image up to today's TeX Live.
 #
 # TeX package updates happen in one place: a from-scratch latex-sidecar build,
 # which installs TinyTeX and every package in latex-sidecar/latex_packages.txt
@@ -11,41 +10,25 @@
 #      manual run of either rebuilds from scratch, and both cascade to latex-cv.
 #   2. Waits for both, then for the latex-cv build they start.
 #   3. Pulls the new images.
-#   4. Updates the latex-shared volume in place: `tlmgr update --self --all`,
-#      then the sidecar's package list, which names packages split off upstream
-#      that `update --all` skips (nameref). Packages a project installed into the
-#      volume itself stay. tlmgr cannot update one TeX Live year from the next
-#      year's repository, so a volume on an older year stops here, naming the
-#      containers that hold it, until --recreate-volume repopulates it.
-#   5. Prints the digests to pin. Repositories that mount latex-sidecar read-only,
+#   4. Prints the digests to pin. Repositories that mount latex-sidecar read-only,
 #      or pin latex-cv (the CV repository), get the new TeX only when their pin
 #      changes; the CV repository's CI checks it.
 #
-# Usage: scripts/update-latex.sh [--local] [--recreate-volume]
+# Usage: scripts/update-latex.sh [--local]
 #
-#   --local            Skip steps 1 and 2: pull and refresh this machine only,
-#                      after a run elsewhere already published the images.
-#   --recreate-volume  Delete the volume and repopulate it from the new sidecar,
-#                      as a new TeX Live year requires. Docker refuses while any
-#                      container, stopped ones included, uses the volume; remove
-#                      them first (a devcontainer is recreated when reopened, and
-#                      reinstalls any extra packages its setup script adds).
+#   --local  Skip steps 1 and 2: pull this machine's images only, after a run
+#            elsewhere already published them.
 #
-# LATEX_VOLUME names a volume other than latex-shared. Runs on the host with
-# gh (signed in) and docker, and installs nothing.
+# Runs on the host with gh (signed in) and docker, and installs nothing.
 set -eu
 
 REGISTRY=ghcr.io/mk-imagine
-VOLUME=${LATEX_VOLUME:-latex-shared}
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
-LIST="$ROOT/latex-sidecar/latex_packages.txt"
 
 local_only=
-recreate=
 for arg in "$@"; do
   case "$arg" in
     --local) local_only=1 ;;
-    --recreate-volume) recreate=1 ;;
     -h|--help) sed -n '2,/^set -eu/{/^set -eu/d;s/^# \{0,1\}//;p;}' "$0"; exit 0 ;;
     *) echo "unknown option: $arg (see --help)" >&2; exit 2 ;;
   esac
@@ -56,7 +39,6 @@ fail() { printf 'FAIL: %s\n' "$*" >&2; exit 1; }
 
 command -v docker >/dev/null 2>&1 || fail "docker is not on PATH"
 docker info >/dev/null 2>&1 || fail "the Docker daemon is not running"
-[ -r "$LIST" ] || fail "$LIST is not readable"
 
 # ---------------------------------------------------------------------------
 # Steps 1 and 2: rebuild in CI.
@@ -133,56 +115,7 @@ for image in latex-sidecar latex-base latex-cv; do
 done
 
 # ---------------------------------------------------------------------------
-# Step 4: the volume.
-# ---------------------------------------------------------------------------
-
-populate() {
-  say "filling $VOLUME from the new latex-sidecar"
-  docker run --rm -v "$VOLUME:/opt/TinyTeX" "$REGISTRY/latex-sidecar:latest" >/dev/null
-}
-
-# The TeX Live year a `tex --version` banner names: "TeX 3.14... (TeX Live 2026)".
-year_of() { sed -n '1s/.*TeX Live \([0-9][0-9]*\).*/\1/p'; }
-
-if [ -n "$recreate" ] && docker volume inspect "$VOLUME" >/dev/null 2>&1; then
-  holders=$(docker ps -a --filter "volume=$VOLUME" --format '{{.Names}} ({{.Status}})' | sed 's/^/  /')
-  if [ -n "$holders" ]; then
-    printf 'These containers use %s, so Docker will not delete it:\n%s\n' "$VOLUME" "$holders" >&2
-    fail "remove them (docker rm <name>), then re-run with --recreate-volume"
-  fi
-  say "deleting $VOLUME"
-  docker volume rm "$VOLUME" >/dev/null
-fi
-
-if ! docker volume inspect "$VOLUME" >/dev/null 2>&1; then
-  populate
-else
-  have=$(docker run --rm -v "$VOLUME:/opt/TinyTeX" "$REGISTRY/latex-base:latest" tex --version | year_of)
-  want=$(docker run --rm --entrypoint /bin/sh "$REGISTRY/latex-sidecar:latest" \
-    -c 'set -- /opt/staging/TinyTeX/bin/*/tex; "$1" --version' | year_of)
-  [ -n "$have" ] && [ -n "$want" ] || fail "could not read the TeX Live year of $VOLUME or of the sidecar"
-  if [ "$have" != "$want" ]; then
-    holders=$(docker ps -a --filter "volume=$VOLUME" --format '{{.Names}} ({{.Status}})' | sed 's/^/  /')
-    printf '%s holds TeX Live %s and the new sidecar has %s; tlmgr cannot update across years.\n' \
-      "$VOLUME" "$have" "$want" >&2
-    [ -z "$holders" ] || printf 'Containers using %s (remove them first):\n%s\n' "$VOLUME" "$holders" >&2
-    fail "re-run with --recreate-volume to repopulate it"
-  fi
-  say "updating $VOLUME in place (TeX Live $have)"
-  # The list's filtering matches latex-sidecar/Dockerfile's. `tlmgr install`
-  # skips what is already present, so this adds only what the list gained.
-  docker run --rm -v "$VOLUME:/opt/TinyTeX" -v "$LIST:/tmp/latex-packages.txt:ro" \
-    "$REGISTRY/latex-base:latest" sh -c '
-      set -eu
-      tlmgr update --self --all
-      sed "s/#.*//" /tmp/latex-packages.txt \
-        | grep -v -E "(\.universal-darwin|^[[:space:]]*$)" \
-        | xargs tlmgr install
-    ' >/dev/null
-fi
-
-# ---------------------------------------------------------------------------
-# Step 5: what to pin.
+# Step 4: what to pin.
 # ---------------------------------------------------------------------------
 
 say "published digests (repositories pin latex-sidecar, or latex-cv, in their devcontainer.json):"

@@ -57,7 +57,7 @@ explains why parity matters; the versions come from `colab-constraints.txt`.
 **Inherited from `py-sci-jupyter`:** ipython, ipywidgets, ipykernel
 **Inherited from `py-sci-jupyter-ml`:** scikit-learn, scikit-optimize, optuna
 **Inherited from `py-sci-jupyter-torch`:** torch, torchvision, torchaudio (CPU wheels; re-pinned to Colab here — see the table above)
-**Inherited from `py-sci-jupyter-torch-latex`:** the `devcontainer.metadata` LABEL — `latex-shared` volume mount, `/opt/TinyTeX/bin/current` on `PATH`, LaTeX Workshop extensions/settings
+**Inherited from `py-sci-jupyter-torch-latex`:** the `devcontainer.metadata` LABEL — `/opt/TinyTeX/bin/current` on `PATH`, LaTeX Workshop extensions/settings
 
 ## Rendering figures
 
@@ -158,14 +158,18 @@ CI builds and pushes on any change under `py-dsml/`, and on
 {
     "name": "my-curriculum-repo",
     "image": "ghcr.io/mk-imagine/py-dsml:latest",
-    "initializeCommand": "docker pull ghcr.io/mk-imagine/latex-sidecar:latest && docker run --rm -v latex-shared:/opt/TinyTeX ghcr.io/mk-imagine/latex-sidecar:latest",
+    "initializeCommand": "docker pull -q ghcr.io/mk-imagine/latex-sidecar@sha256:<digest>",
+    "mounts": [
+        "type=image,source=ghcr.io/mk-imagine/latex-sidecar@sha256:<digest>,target=/opt/TinyTeX,image-subpath=opt/staging/TinyTeX"
+    ],
     "postCreateCommand": "mkdir -p ~/.config/git && { curl -fsSL https://gist.githubusercontent.com/mk-imagine/cf71d040d468af090a7fe65568470a09/raw/ignore -o ~/.config/git/ignore || echo 'warn: global gitignore fetch failed; continuing without it'; } && git config --global core.excludesfile ~/.config/git/ignore",
     "remoteUser": "devuser"
 }
 ```
 
-The `mounts`, `remoteEnv`, and `customizations` keys are inherited from the
-LaTeX parent — drop the `initializeCommand` if the repo has no LaTeX output.
+The `remoteEnv` and `customizations` keys are inherited from the LaTeX
+parent — drop the `initializeCommand` and `mounts` if the repo has no LaTeX
+output.
 
 ### A note on the global-gitignore fetch
 
