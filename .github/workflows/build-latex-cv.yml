@@ -15,8 +15,8 @@ on:
       - "latex-cv/**"
       - ".github/workflows/build-latex-cv.yml"
   # A dispatched run rebuilds from scratch: a parent's cascade, or a manual run
-  # from scripts/update-latex.sh, which picks up today's ebgaramond and
-  # microtype. A cascade's layers change with the new parent either way.
+  # from scripts/update-latex.sh, which picks up today's ebgaramond. A cascade's
+  # layers change with the new parent either way.
   workflow_dispatch:
 
 # A newer push to the same pull request replaces a run still in progress. Runs

@@ -10,7 +10,7 @@ All images live under `ghcr.io/mk-imagine/`:
 |-------|-------------|--------|
 | [`latex-distro`](#latex-distro) | TinyTeX that repositories mount read-only, pinned by digest | `latex-distro/` |
 | [`latex-runtime`](#latex-runtime) | Minimal Debian runtime for building LaTeX with `latex-distro`'s TeX mounted | `latex-runtime/` |
-| [`latex-cv`](#latex-cv) | `latex-runtime` with `latex-distro`'s TinyTeX baked in, plus EB Garamond and microtype — for the CV repo, nothing mounted | `latex-cv/` |
+| [`latex-cv`](#latex-cv) | `latex-runtime` with `latex-distro`'s TinyTeX baked in, plus EB Garamond — for the CV repo, nothing mounted | `latex-cv/` |
 | [`r-stats-base`](#r-stats-base) | R 4.5.2, pandoc 3.9, radian, core R packages | `r-stats-base/` |
 | [`r-stats-psy`](#r-stats-psy) | Base + psychology statistics R packages | `r-stats-psy/` |
 | [`py-sci-base`](#py-sci-base) | Python 3.13, numpy, pandas, openpyxl, system essentials | `py-sci-base/` |
@@ -91,7 +91,7 @@ Each image's full dependency list, including packages inherited from parent imag
 
 > Parents: `latex-runtime` (the runtime) and `latex-distro` (the TeX, copied from its `/opt/TinyTeX`). The one LaTeX image with TeX baked in, for a separate, private repository's CV and resume, whose CI typesets in the same image: the resume's two-page limit needs identical TeX on that machine and in CI. The consumer pins this image by digest, so an update reaches it only as a pin change its CI can check. **Mount nothing at `/opt/TinyTeX` on it**: a mount there hides the baked TeX.
 
-**LaTeX packages (via tlmgr), added to `latex-distro`'s:** ebgaramond, microtype
+**LaTeX packages (via tlmgr), added to `latex-distro`'s:** ebgaramond
 
 **Inherited from `latex-distro`:** TinyTeX and every package in its list (above), as of the `latex-distro` build it copied. Only `tlmgr` itself is updated here; package updates come from `latex-distro` (see *Updating LaTeX*).
 

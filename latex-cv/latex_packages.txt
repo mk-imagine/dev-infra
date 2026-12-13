@@ -7,4 +7,3 @@
 # =============================================================================
 
 ebgaramond              # EB Garamond, the documents' text font (\usepackage{ebgaramond})
-microtype              # Character protrusion, enabled in the shared CV style
