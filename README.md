@@ -115,7 +115,7 @@ Each image's full dependency list, including packages inherited from parent imag
 | Visualization | ggplot2, latex2exp |
 | Reporting | rmarkdown, knitr, formatR |
 | Machine learning | caret |
-| IDE support | languageserver, httpgd |
+| IDE support | languageserver, httpgd; processx, later, jsonlite (for the VS Code R extension's `sess` package, which the extension installs itself) |
 
 ---
 

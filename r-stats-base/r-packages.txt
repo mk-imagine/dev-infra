@@ -23,3 +23,10 @@ caret           # classification and regression training framework
 # IDE support
 languageserver  # Language Server Protocol for R (used by VS Code R extension)
 httpgd           # graphics device for interactive plot viewing in VS Code
+# The VS Code R extension installs its own bundled `sess` package (session
+# watcher) on first attach, into its own library; a copy installed here would
+# not match the extension's revision and is never used. These are sess's
+# Imports, so that install builds only sess and downloads nothing.
+processx        # sess: subprocess management
+later           # sess: event loop scheduling
+jsonlite        # sess: JSON-RPC messages
