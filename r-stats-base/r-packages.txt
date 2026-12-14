@@ -22,6 +22,11 @@ caret           # classification and regression training framework
 
 # IDE support
 languageserver  # Language Server Protocol for R (used by VS Code R extension)
+# languageserver's default backends. Since 0.3.22 it only suggests them, so
+# nothing else brings them in, and without them it reports "Backend 'lintr'
+# requires lintr >= ..." and cannot lint or format.
+lintr           # diagnostics backend
+styler          # formatting backend; also knitr's tidy = "styler"
 httpgd           # graphics device for interactive plot viewing in VS Code
 # The VS Code R extension installs its own bundled `sess` package (session
 # watcher) on first attach, into its own library; a copy installed here would

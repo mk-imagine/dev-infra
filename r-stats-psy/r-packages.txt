@@ -17,9 +17,6 @@ Hmisc           # Harrell's miscellany: rcorr() correlation matrices with p-valu
 SHT             # multivariate hypothesis tests (one- and two-sample mean vectors, covariances)
 factoextra      # extract and plot PCA and clustering results
 
-# R Markdown
-styler          # formats chunk code for knitr's tidy = "styler"
-
 # Regression and mixed models
 lmerTest        # p-values for lme4 mixed models (Satterthwaite and Kenward-Roger df)
 influence.ME    # influential cases in mixed-effects models (Cook's distance, DFBETAS)

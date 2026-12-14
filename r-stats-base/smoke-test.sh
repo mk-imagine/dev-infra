@@ -36,8 +36,14 @@ tmp=$(mktemp -d)
 cat > "$tmp/check.R" <<'R'
 pkgs <- c("dplyr", "tidyverse", "readxl", "reshape2", "ggplot2", "latex2exp",
           "rmarkdown", "knitr", "formatR", "caret", "languageserver", "httpgd",
-          "processx", "later", "jsonlite", "rcompanion", "languageR")
+          "lintr", "styler", "processx", "later", "jsonlite", "rcompanion",
+          "languageR")
 for (p in pkgs) suppressPackageStartupMessages(library(p, character.only = TRUE))
+
+# languageserver's default backends work: lintr finds a lint, styler formats.
+lints <- lintr::lint(text = "x = 1\n", linters = lintr::assignment_linter())
+stopifnot(length(lints) == 1L)
+stopifnot(identical(as.character(styler::style_text("x<-1")), "x <- 1"))
 
 # A graphics device works, not just ggplot2's code.
 plot <- ggplot(mtcars, aes(wt, mpg)) + geom_point()
