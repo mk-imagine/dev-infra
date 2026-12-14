@@ -36,7 +36,7 @@ tmp=$(mktemp -d)
 cat > "$tmp/check.R" <<'R'
 pkgs <- c("dplyr", "tidyverse", "readxl", "reshape2", "ggplot2", "latex2exp",
           "rmarkdown", "knitr", "formatR", "caret", "languageserver", "httpgd",
-          "rcompanion", "languageR")
+          "processx", "later", "jsonlite", "rcompanion", "languageR")
 for (p in pkgs) suppressPackageStartupMessages(library(p, character.only = TRUE))
 
 # A graphics device works, not just ggplot2's code.
