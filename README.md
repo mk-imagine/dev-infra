@@ -114,6 +114,7 @@ Each image's full dependency list, including packages inherited from parent imag
 | Data wrangling | dplyr, tidyverse, readxl, reshape2 |
 | Visualization | ggplot2, latex2exp |
 | Reporting | rmarkdown, knitr, formatR |
+| Statistics | rcompanion, languageR |
 | Machine learning | caret |
 | IDE support | languageserver, httpgd; processx, later, jsonlite (for the VS Code R extension's `sess` package, which the extension installs itself) |
 
@@ -132,8 +133,11 @@ Each image's full dependency list, including packages inherited from parent imag
 | Category | Packages |
 |----------|----------|
 | Core psychology statistics | psych, emmeans, car, effectsize |
-| Specialized analyses | heplots, ppcor, lm.beta, agricolae, mvoutlier, interactions, candisc, corpcor |
-| From the CRAN archive (pinned) | Routliers 0.0.0.3 (archived on CRAN 2026-05-08; see the Dockerfile) |
+| Specialized analyses | heplots, ppcor, lm.beta, agricolae, mvoutlier, interactions, candisc, corpcor, Hmisc, SHT, factoextra |
+| R Markdown | styler |
+| Regression and mixed models | lmerTest, influence.ME, HLMdiag, multilevel, effects, rockchalk, scatterplot3d, glmnet, VGAM, pls |
+| Mediation, structural equation and latent class models | mediation, MBESS (with OpenMx), lavaan, semPlot, lavaanPlot, glca |
+| From the CRAN archive (pinned) | Routliers 0.0.0.3 (archived on CRAN 2026-05-08), DiscriMiner 0.1-29 (archived on CRAN 2022-06-22); see the Dockerfile |
 
 ---
 

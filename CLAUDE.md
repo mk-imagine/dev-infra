@@ -165,7 +165,7 @@ package per line.
 
 **Pinned versions** live in Dockerfile `ARG`/`FROM` lines, not in any list file:
 `r-stats-base` (`rocker/r-ver:4.5.2`, `ARG PANDOC_VERSION`), `r-stats-psy`
-(`ARG ROUTLIERS_VERSION`), `py-sci-base`
+(`ARG ROUTLIERS_VERSION`, `ARG DISCRIMINER_VERSION`), `py-sci-base`
 (`python:3.13-slim`), `plantuml` (`ARG PLANTUML_VERSION`), `playwright-cli`
 (`node:24-bookworm-slim`, `ARG PLAYWRIGHT_CLI_VERSION`). Bumping any of these
 is a base-image change — expect the whole downstream chain to rebuild.
