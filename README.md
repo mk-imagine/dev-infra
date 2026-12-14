@@ -116,7 +116,7 @@ Each image's full dependency list, including packages inherited from parent imag
 | Reporting | rmarkdown, knitr, formatR |
 | Statistics | rcompanion, languageR |
 | Machine learning | caret |
-| IDE support | languageserver, httpgd; processx, later, jsonlite (for the VS Code R extension's `sess` package, which the extension installs itself) |
+| IDE support | languageserver with its default backends lintr (diagnostics) and styler (formatting, also knitr's `tidy = "styler"`), httpgd; processx, later, jsonlite (for the VS Code R extension's `sess` package, which the extension installs itself) |
 
 ---
 
@@ -134,7 +134,6 @@ Each image's full dependency list, including packages inherited from parent imag
 |----------|----------|
 | Core psychology statistics | psych, emmeans, car, effectsize |
 | Specialized analyses | heplots, ppcor, lm.beta, agricolae, mvoutlier, interactions, candisc, corpcor, Hmisc, SHT, factoextra |
-| R Markdown | styler |
 | Regression and mixed models | lmerTest, influence.ME, HLMdiag, multilevel, effects, rockchalk, scatterplot3d, glmnet, VGAM, pls |
 | Mediation, structural equation and latent class models | mediation, MBESS (with OpenMx), lavaan, semPlot, lavaanPlot, glca |
 | From the CRAN archive (pinned) | Routliers 0.0.0.3 (archived on CRAN 2026-05-08), DiscriMiner 0.1-29 (archived on CRAN 2022-06-22); see the Dockerfile |

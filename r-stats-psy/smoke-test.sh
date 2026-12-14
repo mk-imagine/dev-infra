@@ -32,7 +32,7 @@ pkgs <- c("psych", "emmeans", "car", "effectsize", "heplots", "ppcor",
           "corpcor", "Routliers", "Hmisc", "SHT", "factoextra", "lmerTest",
           "influence.ME", "HLMdiag", "multilevel", "effects", "rockchalk",
           "scatterplot3d", "glmnet", "VGAM", "pls", "mediation", "MBESS",
-          "lavaan", "semPlot", "lavaanPlot", "glca", "DiscriMiner", "styler")
+          "lavaan", "semPlot", "lavaanPlot", "glca", "DiscriMiner")
 for (p in pkgs) suppressPackageStartupMessages(library(p, character.only = TRUE))
 
 # The core workflow runs: a model, its marginal means, a type-II ANOVA, and a
