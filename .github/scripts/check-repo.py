@@ -9,7 +9,7 @@ names. actionlint and shellcheck cannot see any of them.
 Run from the repository root. It needs PyYAML, so CI and local runs both use a
 throwaway container rather than installing anything on the host:
 
-    docker run --rm -v "$PWD":/repo -w /repo python:3.13-slim \\
+    docker run --rm -v "$PWD":/repo -w /repo ghcr.io/mk-imagine/python:3.13.18-slim \\
       sh -c 'pip install -q "pyyaml>=6,<7" && python .github/scripts/check-repo.py'
 """
 

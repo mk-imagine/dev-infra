@@ -252,7 +252,7 @@ Manual rebuild: `gh workflow run build-<name>.yml`, or the GitHub Actions UI "Ru
 | `shellcheck` | problems in every tracked `*.sh` |
 | `.github/scripts/check-repo.py` | a cache entry with no scope, or a scope naming another image or missing its platform; any cache on `py-torch-cuda`; a build matrix missing an architecture or its native runner, or a build job not using it; a child missing from its parent's `trigger-children`, or a listed child not built `FROM` that parent; `trigger-children` needing `build` instead of `merge`; a workflow whose `paths:` omit its own directory or file, or that runs another image's smoke test; an image without `smoke-test.sh`; the two copies of the LaTeX `devcontainer.metadata` label drifting apart; a `#` in any `apt-packages.txt` |
 
-Having no path filter is what lets it be a **required status check**. The per-image build workflows cannot be: on a pull request outside their paths they never start, and a required check that never starts blocks the PR forever. Its verdict depends only on the repository, but its tools are fetched at run time — pinned images from Docker Hub, PyYAML from PyPI — so a registry outage fails the run outright rather than changing its verdict; rerun it.
+Having no path filter is what lets it be a **required status check**. The per-image build workflows cannot be: on a pull request outside their paths they never start, and a required check that never starts blocks the PR forever. Its verdict depends only on the repository, but its tools are fetched at run time — pinned images from their copies on ghcr.io (see *Copied images*), PyYAML from PyPI — so a registry outage fails the run outright rather than changing its verdict; rerun it.
 
 `.github/workflows/check-tex-packages.yml` confirms every name in `latex-distro/latex_packages.txt` and `latex-cv/latex_packages.txt` exists in the TeX Live repository both install from, by reading that repository's package database directly — `tlmgr info` answers from a local copy and can report a removed package as present. It runs when the list changes and weekly, because TeX Live changes with no commit here: `l3backend` was folded into `l3kernel` between two `latex-distro` builds. It stays out of Checks so a mirror outage cannot block unrelated pull requests. GitHub emails a scheduled run's failure to whoever last edited its `cron:` line.
 
@@ -261,13 +261,45 @@ Having no path filter is what lets it be a **required status check**. The per-im
 The same checks, locally from the repository root, with nothing installed on the host:
 
 ```bash
-docker run --rm -v "$PWD":/repo -w /repo rhysd/actionlint:1.7.12
-git ls-files -z '*.sh' | xargs -0 docker run --rm -v "$PWD":/mnt -w /mnt koalaman/shellcheck:v0.11.0
-docker run --rm -v "$PWD":/repo -w /repo python:3.13-slim \
+docker run --rm -v "$PWD":/repo -w /repo ghcr.io/mk-imagine/actionlint:1.7.12
+git ls-files -z '*.sh' | xargs -0 docker run --rm -v "$PWD":/mnt -w /mnt ghcr.io/mk-imagine/shellcheck:v0.11.0
+docker run --rm -v "$PWD":/repo -w /repo ghcr.io/mk-imagine/python:3.13.18-slim \
   sh -c 'pip install -q --root-user-action=ignore "pyyaml>=6,<7" && python .github/scripts/check-repo.py'
 sh .github/scripts/check-tex-packages.sh
 sh .github/scripts/check-playwright-cli-version.sh
 ```
+
+### Copied images
+
+`.github/workflows/copy-images.yml` copies the Docker Hub images that CI runs as
+tools (shellcheck, actionlint, Terraform, and the Python that runs
+`check-repo.py`) to `ghcr.io/mk-imagine/<name>:<tag>`, unchanged and with the
+same digest. GitHub's shared runners keep hitting Docker Hub's anonymous pull
+limit: `429 Too Many Requests` failed Checks here, and in other repositories
+pulling the same tools, on runs with nothing wrong in them. Anyone can pull the
+copies without logging in, CI in other repositories included.
+
+`.github/copied-images.txt` lists them, one `<Docker Hub repository>:<tag>@<digest>`
+a line, the digest being the multi-arch index's. A copy keeps the repository's
+last part, the tag and the digest: `koalaman/shellcheck:v0.11.0@sha256:…`
+becomes `ghcr.io/mk-imagine/shellcheck:v0.11.0`. The workflow reads from
+`mirror.gcr.io`, Google's cache of Docker Hub, and from Docker Hub when the
+cache does not answer (a notice says why); skopeo checks the copy against the
+digest either way.
+It runs when the list or the workflow changes. A pull request checks each line
+(the format, the digest on either registry, linux/amd64 and linux/arm64 both in
+it, no name an image here is built under) and copies nothing; the push to
+`main` copies. A warning means upstream's tag now names another digest, as
+Python's tags do after each Debian rebuild; the copy stays at its pin.
+
+To change a version, add a line, merge, then change the reference where it is
+used: the tag in `checks.yml` and the commands above, and in other repositories,
+which pin `<copy>:<tag>@<digest>` because they do not control this one. Removing
+a line does not delete its copy.
+
+Base images in Dockerfiles (`python:3.13-slim`, `rocker/r-ver`, `node`) and
+`setup-buildx-action`'s BuildKit image still come from Docker Hub, so an image
+build can still fail on a `429`; rerun it.
 
 ## Playwright CLI image
 
