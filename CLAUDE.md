@@ -283,17 +283,19 @@ copies without logging in, CI in other repositories included.
 a line, the digest being the multi-arch index's. A copy keeps the repository's
 last part, the tag and the digest: `koalaman/shellcheck:v0.11.0@sha256:…`
 becomes `ghcr.io/mk-imagine/shellcheck:v0.11.0`. The workflow reads from
-`mirror.gcr.io`, Google's cache of Docker Hub, and from Docker Hub only for a
-digest the cache lacks; skopeo checks the copy against the digest either way.
+`mirror.gcr.io`, Google's cache of Docker Hub, and from Docker Hub when the
+cache does not answer (a notice says why); skopeo checks the copy against the
+digest either way.
 It runs when the list or the workflow changes. A pull request checks each line
 (the format, the digest on either registry, linux/amd64 and linux/arm64 both in
 it, no name an image here is built under) and copies nothing; the push to
 `main` copies. A warning means upstream's tag now names another digest, as
 Python's tags do after each Debian rebuild; the copy stays at its pin.
 
-To change a version, add a line, merge, then change the tag where it is used:
-`checks.yml`, the commands above, and the repositories that pull it. Removing a
-line does not delete its copy.
+To change a version, add a line, merge, then change the reference where it is
+used: the tag in `checks.yml` and the commands above, and in other repositories,
+which pin `<copy>:<tag>@<digest>` because they do not control this one. Removing
+a line does not delete its copy.
 
 Base images in Dockerfiles (`python:3.13-slim`, `rocker/r-ver`, `node`) and
 `setup-buildx-action`'s BuildKit image still come from Docker Hub, so an image

@@ -6,7 +6,7 @@ name: Copy images
 # 429 Too Many Requests fails a run that has nothing wrong with it.
 #
 # It reads from mirror.gcr.io, Google's cache of Docker Hub, which the runners
-# do not exhaust, and from Docker Hub only for a digest the cache lacks. skopeo
+# do not exhaust, and from Docker Hub when the cache does not answer. skopeo
 # checks what it copies against the pinned digest, so the source cannot change
 # the result. It needs no Docker daemon and no setup-buildx-action, whose
 # BuildKit image is itself pulled from Docker Hub.
@@ -70,11 +70,12 @@ jobs:
 
             src=""
             for registry in mirror.gcr.io docker.io; do
-              if skopeo inspect --raw "docker://$registry/$repo@$digest" >/dev/null 2>&1; then
+              if err=$(skopeo inspect --raw "docker://$registry/$repo@$digest" 2>&1 >/dev/null); then
                 src=$registry/$repo; break
               fi
+              echo "::notice::$repo@$digest not read from $registry: $err"
             done
-            if [ -z "$src" ]; then bad "$repo@$digest is on neither mirror.gcr.io nor Docker Hub"; continue; fi
+            if [ -z "$src" ]; then bad "$repo@$digest could not be read from mirror.gcr.io or Docker Hub (notices above)"; continue; fi
 
             # One architecture's digest instead of the index's would copy an
             # image that the other architecture cannot run.
