@@ -38,6 +38,8 @@ case ":$PATH:" in
   *) fail "/opt/TinyTeX/bin/current is not on PATH ($PATH)" ;;
 esac
 
+python3 -c 'import yaml; yaml.safe_load("a: 1")' || fail "PyYAML is not importable"
+
 python3 - <<'PY' || fail "devcontainer.metadata label is missing, or mounts something"
 import json, os
 entry = json.loads(os.environ.get("DEVCONTAINER_METADATA") or "null")[0]
