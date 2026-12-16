@@ -6,7 +6,7 @@ ENV DEBIAN_FRONTEND=noninteractive
 # Each release pins its own Chromium build, so the weekly "Check Playwright CLI
 # version" workflow fails while a newer release exists: a stale pin is a stale
 # browser.
-ARG PLAYWRIGHT_CLI_VERSION=0.1.25
+ARG PLAYWRIGHT_CLI_VERSION=0.1.26
 
 # Browsers live outside any home directory: the host shim gives every container
 # a tmpfs home, which would hide anything installed under ~/.cache.
