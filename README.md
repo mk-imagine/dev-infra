@@ -514,6 +514,12 @@ Dockerfile changes and weekly.
 runtime no longer matches `py-dsml/colab-constraints.txt`, and lists what moved,
 when the pins or their generator change and weekly.
 
+**Copy images** (`copy-images.yml`) copies the Docker Hub images CI runs as
+tools (shellcheck, actionlint, Terraform, Python) to `ghcr.io/mk-imagine`,
+unchanged, because GitHub's runners keep hitting Docker Hub's anonymous pull
+limit. `.github/copied-images.txt` lists them; CLAUDE.md, *Copied images*, has
+how to add or change one.
+
 ## LaTeX distribution
 
 LaTeX installations (TinyTeX/TeX Live) are 500MB+. Instead of duplicating them

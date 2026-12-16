@@ -1,0 +1,15 @@
+# Docker Hub images that CI runs as tools, here and in other repositories.
+# copy-images.yml copies each one to ghcr.io/mk-imagine, unchanged, because
+# GitHub's shared runners keep hitting Docker Hub's anonymous pull limit.
+#
+# One image a line: <Docker Hub repository>:<tag>@<digest>. The copy keeps the
+# repository's last part, the tag and the digest:
+#   koalaman/shellcheck:v0.11.0@sha256:...  ->  ghcr.io/mk-imagine/shellcheck:v0.11.0
+# The digest is the multi-arch index's, the "Digest:" line of
+#   docker buildx imagetools inspect <repository>:<tag>
+# not one architecture's. Each copy is the upstream image as published, under
+# the upstream project's license, with its source where upstream keeps it.
+koalaman/shellcheck:v0.11.0@sha256:61862eba1fcf09a484ebcc6feea46f1782532571a34ed51fedf90dd25f925a8d
+rhysd/actionlint:1.7.12@sha256:b1934ee5f1c509618f2508e6eb47ee0d3520686341fec936f3b79331f9315667
+hashicorp/terraform:1.5.7@sha256:9fc0d70fb0f858b0af1fadfcf8b7510b1b61e8b35e7a4bb9ff39f7f6568c321d
+library/python:3.13.18-slim@sha256:168d3a5d10f2152f8e8d77b6843ac82c22a846cfefeef7afdf9aa630404e82a7

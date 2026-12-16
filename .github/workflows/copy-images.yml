@@ -1,0 +1,108 @@
+name: Copy images
+
+# Copies each image in .github/copied-images.txt from Docker Hub to
+# ghcr.io/mk-imagine, unchanged and by digest, so CI runs its tools from GHCR.
+# GitHub's shared runners keep hitting Docker Hub's anonymous pull limit, and a
+# 429 Too Many Requests fails a run that has nothing wrong with it.
+#
+# It reads from mirror.gcr.io, Google's cache of Docker Hub, which the runners
+# do not exhaust, and from Docker Hub only for a digest the cache lacks. skopeo
+# checks what it copies against the pinned digest, so the source cannot change
+# the result. It needs no Docker daemon and no setup-buildx-action, whose
+# BuildKit image is itself pulled from Docker Hub.
+on:
+  push:
+    branches: [main]
+    paths:
+      - ".github/copied-images.txt"
+      - ".github/workflows/copy-images.yml"
+  # Pull requests check every line and copy nothing.
+  pull_request:
+    paths:
+      - ".github/copied-images.txt"
+      - ".github/workflows/copy-images.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  copy:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Log in to ghcr.io
+        if: github.event_name != 'pull_request'
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: printf '%s' "$TOKEN" | skopeo login --username "$GITHUB_ACTOR" --password-stdin ghcr.io
+
+      - name: Check each image, and copy it unless this is a pull request
+        env:
+          PUBLISH: ${{ github.event_name != 'pull_request' }}
+        run: |
+          fails=0
+          bad() { echo "::error::$*"; fails=$((fails + 1)); }
+          digest_of() { echo "sha256:$(skopeo inspect --raw "docker://$1" | sha256sum | cut -d' ' -f1)"; }
+          declare -A seen
+
+          while read -r line <&3; do
+            case $line in '' | '#'*) continue ;; esac
+            if ! [[ $line =~ ^([a-z0-9._/-]+):([A-Za-z0-9._-]+)@(sha256:[0-9a-f]{64})$ ]]; then
+              bad "not <repository>:<tag>@sha256:<digest>: $line"; continue
+            fi
+            repo=${BASH_REMATCH[1]} tag=${BASH_REMATCH[2]} digest=${BASH_REMATCH[3]}
+            name=${repo##*/}
+            copy=ghcr.io/mk-imagine/$name:$tag
+            echo "== $repo:$tag -> $copy"
+
+            # Two lines with one copy would overwrite each other, and a name
+            # this repository builds would put the copy in that image's package.
+            if [ -n "${seen[$copy]:-}" ]; then bad "$copy comes from two lines"; continue; fi
+            seen[$copy]=1
+            if [ -f "$name/Dockerfile" ]; then bad "$name is an image built here; the copy needs another name"; continue; fi
+
+            src=""
+            for registry in mirror.gcr.io docker.io; do
+              if skopeo inspect --raw "docker://$registry/$repo@$digest" >/dev/null 2>&1; then
+                src=$registry/$repo; break
+              fi
+            done
+            if [ -z "$src" ]; then bad "$repo@$digest is on neither mirror.gcr.io nor Docker Hub"; continue; fi
+
+            # One architecture's digest instead of the index's would copy an
+            # image that the other architecture cannot run.
+            for arch in amd64 arm64; do
+              if ! skopeo inspect --raw "docker://$src@$digest" \
+                  | jq -e --arg a "$arch" '[.manifests[]? | select(.platform.os == "linux" and .platform.architecture == $a)] | length > 0' >/dev/null; then
+                bad "$repo@$digest has no linux/$arch image; pin the multi-arch index's digest"
+                continue 2
+              fi
+            done
+
+            # Upstream may rebuild a tag (Python images are, for Debian's
+            # fixes). The copy keeps the pinned digest until this line changes.
+            now=$(digest_of "$src:$tag") || now=unknown
+            if [ "$now" != "$digest" ]; then
+              echo "::warning::$repo:$tag names $now on ${src%%/*}, not the pinned $digest"
+            fi
+
+            if [ "$PUBLISH" = true ]; then
+              if ! skopeo copy --quiet --all --preserve-digests "docker://$src@$digest" "docker://$copy"; then
+                bad "copying $repo@$digest to $copy failed"; continue
+              fi
+              got=$(digest_of "$copy")
+              if [ "$got" != "$digest" ]; then bad "$copy is $got, not $digest"; continue; fi
+              echo "ok: $copy is $digest"
+            else
+              echo "ok: $repo@$digest is on ${src%%/*}, linux/amd64 and linux/arm64"
+            fi
+          done 3< .github/copied-images.txt
+
+          exit $((fails > 0))
