@@ -1,3 +1,6 @@
 # Animation engine. Pulls its own stack: numpy/scipy, pycairo, manimpango,
 # moderngl, networkx, pillow, rich, svgelements, skia-pathops, av.
 manim
+# Scenes read their palette, type and geometry from a project's YAML style
+# declaration (dsml_biotech_cert's curriculum_framework/styling/figure.yaml).
+pyyaml

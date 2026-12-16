@@ -170,7 +170,7 @@ Each image's full dependency list, including packages inherited from parent imag
 
 **Additional system packages:** ffmpeg, libcairo2-dev, libpango1.0-dev, pkg-config
 
-**Additional Python packages:** manim (pulls scipy, pycairo, manimpango, moderngl, networkx, pillow, rich, svgelements, skia-pathops, av)
+**Additional Python packages:** manim (pulls scipy, pycairo, manimpango, moderngl, networkx, pillow, rich, svgelements, skia-pathops, av), pyyaml (scenes read a project's YAML style declaration)
 
 **Image metadata:** `/opt/TinyTeX/bin/current` prepended to `PATH`; Python and Jupyter extensions. The LaTeX Workshop extensions carried by `py-sci-jupyter-torch-latex` are omitted — manim invokes `latex` internally, so it needs the binaries but not a `.tex` editing IDE.
 
