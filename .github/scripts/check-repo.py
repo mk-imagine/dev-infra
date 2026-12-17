@@ -4,7 +4,8 @@
 Each check guards a mistake that raises no error on its own: two images sharing
 one build cache, a child image that never rebuilds when its parent changes, a
 copied devcontainer label that drifted, a comment apt-get would read as package
-names. actionlint and shellcheck cannot see any of them.
+names, a build that pulls straight from Docker Hub. actionlint and shellcheck
+cannot see any of them.
 
 Run from the repository root. It needs PyYAML, so CI and local runs both use a
 throwaway container rather than installing anything on the host:
@@ -18,6 +19,7 @@ import os
 import pathlib
 import re
 import sys
+import tomllib
 
 import yaml
 
@@ -47,6 +49,11 @@ LABEL = re.compile(r"^LABEL devcontainer\.metadata='(.*)'\s*$", re.M)
 SCOPE = re.compile(r"scope=([\w.-]+)-(?:\$\{\{\s*matrix\.platform\s*\}\}|\{0\})")
 # A docker run mount of an image's smoke test into the container.
 SMOKE_MOUNT = re.compile(r'(?:-v|--volume)[\s=]+"?\$GITHUB_WORKSPACE/([\w.-]+)/smoke-test\.sh:/smoke-test\.sh')
+# Every setup-buildx-action step starts BuildKit from Google's cache of Docker
+# Hub and makes the cache BuildKit's mirror for docker.io ("Docker Hub mirror"
+# in CLAUDE.md), because GitHub's shared runners keep hitting Docker Hub's limits.
+DOCKER_HUB_MIRROR = "mirror.gcr.io"
+BUILDKIT_IMAGE = f"image={DOCKER_HUB_MIRROR}/moby/buildkit:"
 
 problems = []
 
@@ -136,6 +143,26 @@ def check_workflow(image, path, wf):
     runs_on = (wf["jobs"].get("build") or {}).get("runs-on")
     if not MATRIX_RUNNER.match(str(runs_on or "").strip()):
         problem(path, f"build runs-on is {runs_on!r}, not the matrix runner, so a leg can build on the wrong architecture")
+
+
+def check_docker_hub_mirror(path, wf):
+    for job_name, job in (wf.get("jobs") or {}).items():
+        for step in job.get("steps") or []:
+            if not str(step.get("uses", "")).startswith("docker/setup-buildx-action@"):
+                continue
+            settings = step.get("with") or {}
+            if BUILDKIT_IMAGE not in str(settings.get("driver-opts", "")):
+                problem(path, f"job {job_name!r}: setup-buildx-action does not start BuildKit from "
+                              f"{DOCKER_HUB_MIRROR}, so its image comes from Docker Hub")
+            try:
+                config = tomllib.loads(settings.get("buildkitd-config-inline") or "")
+            except tomllib.TOMLDecodeError as error:
+                problem(path, f"job {job_name!r}: buildkitd-config-inline is not valid TOML ({error})")
+                continue
+            mirrors = config.get("registry", {}).get("docker.io", {}).get("mirrors", [])
+            if DOCKER_HUB_MIRROR not in mirrors:
+                problem(path, f"job {job_name!r}: buildkitd-config-inline does not make {DOCKER_HUB_MIRROR} "
+                              "BuildKit's mirror for docker.io, so FROM images come from Docker Hub")
 
 
 def check_cascade(images, workflows, parsed):
@@ -249,6 +276,8 @@ def main():
     check_label_copies()
     check_runtime_user(images)
     check_apt_lists()
+    for path in sorted(WORKFLOWS.glob("*.yml")):
+        check_docker_hub_mirror(path, load(path))
 
     in_actions = os.environ.get("GITHUB_ACTIONS") == "true"
     for where, line, message in problems:
@@ -260,7 +289,8 @@ def main():
     if problems:
         print(f"{len(problems)} problem(s)")
         return 1
-    print(f"ok: {len(images)} images, {len(workflows)} build workflows, cascade and label copies consistent")
+    print(f"ok: {len(images)} images, {len(workflows)} build workflows, cascade and label copies consistent, "
+          f"BuildKit behind {DOCKER_HUB_MIRROR}")
     return 0
 
 

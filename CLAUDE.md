@@ -250,7 +250,7 @@ Manual rebuild: `gh workflow run build-<name>.yml`, or the GitHub Actions UI "Ru
 |---|---|
 | `actionlint` | workflow syntax and expression errors, and shellcheck findings inside `run:` blocks |
 | `shellcheck` | problems in every tracked `*.sh` |
-| `.github/scripts/check-repo.py` | a cache entry with no scope, or a scope naming another image or missing its platform; any cache on `py-torch-cuda`; a build matrix missing an architecture or its native runner, or a build job not using it; a child missing from its parent's `trigger-children`, or a listed child not built `FROM` that parent; `trigger-children` needing `build` instead of `merge`; a workflow whose `paths:` omit its own directory or file, or that runs another image's smoke test; an image without `smoke-test.sh`; the two copies of the LaTeX `devcontainer.metadata` label drifting apart; a `#` in any `apt-packages.txt` |
+| `.github/scripts/check-repo.py` | a cache entry with no scope, or a scope naming another image or missing its platform; any cache on `py-torch-cuda`; a build matrix missing an architecture or its native runner, or a build job not using it; a child missing from its parent's `trigger-children`, or a listed child not built `FROM` that parent; `trigger-children` needing `build` instead of `merge`; a workflow whose `paths:` omit its own directory or file, or that runs another image's smoke test; an image without `smoke-test.sh`; the two copies of the LaTeX `devcontainer.metadata` label drifting apart; a `#` in any `apt-packages.txt`; a `setup-buildx-action` step that does not start BuildKit from `mirror.gcr.io` or make it BuildKit's mirror for `docker.io` |
 
 Having no path filter is what lets it be a **required status check**. The per-image build workflows cannot be: on a pull request outside their paths they never start, and a required check that never starts blocks the PR forever. Its verdict depends only on the repository, but its tools are fetched at run time — pinned images from their copies on ghcr.io (see *Copied images*), PyYAML from PyPI — so a registry outage fails the run outright rather than changing its verdict; rerun it.
 
@@ -297,9 +297,28 @@ used: the tag in `checks.yml` and the commands above, and in other repositories,
 which pin `<copy>:<tag>@<digest>` because they do not control this one. Removing
 a line does not delete its copy.
 
-Base images in Dockerfiles (`python:3.13-slim`, `rocker/r-ver`, `node`) and
-`setup-buildx-action`'s BuildKit image still come from Docker Hub, so an image
-build can still fail on a `429`; rerun it.
+### Docker Hub mirror
+
+Image builds reach Docker Hub through `mirror.gcr.io`, Google's cache of it, for
+the same reason as the copies: GitHub's shared runners keep hitting Docker Hub's
+per-IP limits. Every `setup-buildx-action` step sets two things:
+
+- `driver-opts: image=mirror.gcr.io/moby/buildkit:buildx-stable-1` starts
+  BuildKit from the cache rather than from Docker Hub.
+- `buildkitd-config-inline` makes `mirror.gcr.io` BuildKit's mirror for
+  `docker.io`, so `FROM python:3.13-slim` and the other Docker Hub bases come
+  from the cache. BuildKit falls back to Docker Hub when the mirror does not
+  answer, and logs `trying next host`.
+
+Checks fails a step without either. The `FROM` lines still name Docker Hub
+images: the cache serves the same digests, and a local build pulls from Docker
+Hub as before.
+
+Two limits. BuildKit's own image has no fallback, so when `mirror.gcr.io` is
+down the setup step fails. And the cache can lag a tag Docker Hub has just
+rebuilt: `playwright-egress` and `playwright-kpxc` run `apt-get upgrade`, so
+their weekly rebuilds get Debian's fixes even on a base the cache has not yet
+refreshed.
 
 ## Playwright CLI image
 
