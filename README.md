@@ -502,8 +502,9 @@ with no path filter, so it can be a required status check: `actionlint`,
 `shellcheck`, and `.github/scripts/check-repo.py`, which catches what no build
 reports — two images sharing a cache scope, a child missing from its parent's
 `trigger-children`, a missing smoke test, the copied LaTeX label drifting, a
-`#` in an `apt-packages.txt`, `dev-entrypoint` copies that differ or an image
-that ends as a user other than root. CLAUDE.md has the full list and the
+`#` in an `apt-packages.txt`, `dev-entrypoint` copies that differ, an image
+that ends as a user other than root, or a BuildKit setup that skips the Docker
+Hub mirror. CLAUDE.md has the full list and the
 commands to run the same checks locally.
 **Check TeX Live package names** (`check-tex-packages.yml`) confirms every entry
 in `latex-distro/` and `latex-cv/latex_packages.txt` still exists upstream, when a list changes and weekly.
@@ -518,7 +519,10 @@ when the pins or their generator change and weekly.
 tools (shellcheck, actionlint, Terraform, Python) to `ghcr.io/mk-imagine`,
 unchanged, because GitHub's runners keep hitting Docker Hub's anonymous pull
 limit. `.github/copied-images.txt` lists them; CLAUDE.md, *Copied images*, has
-how to add or change one.
+how to add or change one. For the same reason every build starts BuildKit from
+`mirror.gcr.io`, Google's cache of Docker Hub, and pulls Docker Hub base images
+through it, falling back to Docker Hub when the cache does not answer
+(CLAUDE.md, *Docker Hub mirror*).
 
 ## LaTeX distribution
 
