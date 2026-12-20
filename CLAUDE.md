@@ -477,11 +477,11 @@ exists.
 
 TinyTeX is baked into the image at `/opt/TinyTeX` during build, ready to use as it stands: the build makes the `bin/current` symlink to the arch-specific binary dir, and deletes TinyTeX's `TEXMFVAR = $TEXMFSYSVAR` so caches and generated fonts go to `~/.texlive<year>/texmf-var` wherever the tree is read-only. Nothing runs the image.
 
-Consuming devcontainers pin `latex-distro` by digest, mount its `/opt/TinyTeX` read-only at the same path (`--mount type=image,...,image-subpath=opt/TinyTeX`; README, "Read-only from a pinned image"), and prepend `/opt/TinyTeX/bin/current` to `PATH`. Nothing can be installed into that tree, so `latex_packages.txt` must cover every document those repositories build. The smoke test runs with the tree mounted that way, and LuaLaTeX is its check that nothing writes into the tree. Docker does not pull a mounted image; pull it first. Do not call `tinytex::install_tinytex()` or install system `texlive` in consuming images.
+Consuming devcontainers pin `latex-distro` by digest and mount its `/opt/TinyTeX` read-only at the same path from a named volume filled once from the pinned image (`type=volume,source=latex-distro-<digest>,...,readonly,volume-nocopy,volume-label=fill-from=<image>:/opt/TinyTeX`; README, "Read-only from a pinned image"), and prepend `/opt/TinyTeX/bin/current` to `PATH`. `scripts/drop-stale-container.sh`, copied byte for byte into each repository's `.devcontainer/` and run as `initializeCommand`, pulls the image and fills the volume. Not `--mount type=image`: Docker loses image mounts when its engine restarts (moby/moby#50999), and a container made before the restart cannot start again. Go back to it only as the README's "Undoing the volume" says. Nothing can be installed into that tree, so `latex_packages.txt` must cover every document those repositories build. The smoke test mounts the tree read-only with `--mount type=image`, which is sound for a container that never outlives the engine, and LuaLaTeX is its check that nothing writes into the tree. Do not call `tinytex::install_tinytex()` or install system `texlive` in consuming images.
 
 The `latex-shared` named volume the old `latex-sidecar` image used to fill is retired (Dec 2026): each machine filled it once and never refreshed it, so machines drifted apart. Images published before then still mount it in their label; a repository's own mount at the same target replaces it.
 
-Until December 2026, `latex-distro` was `latex-sidecar` and `latex-runtime` was `latex-base`. Both old packages stay in the registry, unchanged, because repositories pin them by digest; they get no new builds. A repository moves to the new names with its next pin change, which also changes the mount's `image-subpath` from `opt/staging/TinyTeX` to `opt/TinyTeX`.
+Until December 2026, `latex-distro` was `latex-sidecar` and `latex-runtime` was `latex-base`. Both old packages stay in the registry, unchanged, because repositories pin them by digest; they get no new builds. A repository moves to the new names with its next pin change, which also changes the path in its `fill-from` label from `/opt/staging/TinyTeX` to `/opt/TinyTeX`.
 
 **`latex-cv` is the deliberate exception**, the one image with TeX baked in. It
 predates the read-only mount and solved the same problem: a different revision
@@ -525,8 +525,9 @@ build if any package differs from the constraints. Details in
 ## Devcontainer metadata
 
 `py-sci-jupyter-torch-latex` and `py-manim` carry a `devcontainer.metadata`
-LABEL so consuming `devcontainer.json` files inherit the volume mount, `PATH`,
-and VS Code extensions without duplicating them per-repo. Those images also set
+LABEL so consuming `devcontainer.json` files inherit the `PATH` and VS Code
+extensions without duplicating them per-repo. The label mounts nothing: each
+repository declares its own TeX volume, pinned per repository. Those images also set
 `ENV PATH` directly, because the LABEL only applies under a devcontainer — a
 plain `docker run` would otherwise not find the TinyTeX binaries.
 
@@ -540,7 +541,7 @@ descendant's `ENV PATH` rather than overwriting it (see `py-dsml`, which prepend
    ```
    "postCreateCommand": "mkdir -p ~/.config/git && curl -fsSL https://gist.githubusercontent.com/mk-imagine/cf71d040d468af090a7fe65568470a09/raw/ignore -o ~/.config/git/ignore && git config --global core.excludesfile ~/.config/git/ignore"
    ```
-2. If the project uses LaTeX, mount `latex-distro`'s TeX read-only, pinned by digest, add the `PATH` entry, and pull the pin in `initializeCommand` (README, "Interface contract for consuming devcontainers"). On an older image whose label still mounts the retired `latex-shared` volume, the config's mount at the same target replaces it.
+2. If the project uses LaTeX, mount `latex-distro`'s TeX read-only from a volume filled from the image pinned by digest, add the `PATH` entry, and copy `scripts/drop-stale-container.sh` byte for byte into `.devcontainer/` to run as `initializeCommand` (README, "Interface contract for consuming devcontainers"). On an older image whose label still mounts the retired `latex-shared` volume, the config's mount at the same target replaces it.
 3. Set `"remoteUser": "devuser"`.
 
 ## User inside containers
