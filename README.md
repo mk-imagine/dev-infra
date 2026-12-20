@@ -35,7 +35,7 @@ Each image's full dependency list, including packages inherited from parent imag
 
 #### `latex-distro`
 
-> Standalone image (Debian 12 slim) that carries TinyTeX at `/opt/TinyTeX`, for a repository to mount read-only, pinned by digest ([Read-only from a pinned image](#read-only-from-a-pinned-image)). Nothing runs it.
+> Standalone image (Debian 12 slim) that carries TinyTeX at `/opt/TinyTeX`, for a repository to mount read-only, pinned by digest, from a volume filled once from it ([Read-only from a pinned image](#read-only-from-a-pinned-image)). Nothing runs it.
 
 **System packages:** wget, perl, ca-certificates, xz-utils, gnupg, libfontconfig1, fontconfig
 
@@ -528,10 +528,11 @@ through it, falling back to Docker Hub when the cache does not answer
 
 LaTeX installations (TinyTeX/TeX Live) are 500MB+. Instead of duplicating them
 in every image, `latex-distro` carries one TinyTeX tree, and each repository
-mounts it read-only from the image, pinned by digest.
+mounts it read-only, pinned by digest, from a volume filled once from the image.
 
 ```
              latex-distro@sha256:<digest>, its /opt/TinyTeX
+       copied once into latex-distro-<digest>, a named volume,
                   mounted read-only at /opt/TinyTeX
                 ┌──────────┬──────────┬──────────┐
            ┌────▼───┐ ┌────▼───┐ ┌───▼────┐ ┌───▼──────┐
@@ -548,30 +549,119 @@ Until December 2026, `latex-distro` was named `latex-sidecar`, and
 `latex-runtime` was `latex-base`. Both old packages stay in the registry,
 unchanged, for repositories that pin them by digest, but get no new builds. A
 repository moves to the new names with its next pin change, which also changes
-the mount's `image-subpath` from `opt/staging/TinyTeX` to `opt/TinyTeX`.
+the path in its `fill-from` label from `/opt/staging/TinyTeX` to `/opt/TinyTeX`.
 
 ### Read-only from a pinned image
 
-A repository pins `latex-distro` by digest and mounts its TeX straight from the
-image, read-only: nothing to fill, and nothing that drifts from what CI runs.
+A repository pins `latex-distro` by digest and mounts its TeX read-only from a
+named volume filled once from that image: nothing drifts from what CI runs, and
+nothing can be installed into it.
 
 ```jsonc
+"initializeCommand": "sh .devcontainer/drop-stale-container.sh '${localWorkspaceFolder}'",
 "mounts": [
-  "type=image,source=ghcr.io/mk-imagine/latex-distro@sha256:<digest>,target=/opt/TinyTeX,image-subpath=opt/TinyTeX"
+  "type=volume,source=latex-distro-<digest>,target=/opt/TinyTeX,readonly,volume-nocopy,volume-label=fill-from=ghcr.io/mk-imagine/latex-distro@sha256:<digest>:/opt/TinyTeX"
 ],
 "remoteEnv": { "PATH": "/opt/TinyTeX/bin/current:${containerEnv:PATH}" }
 ```
 
-- Docker pulls the image a container runs, not one it mounts: until
-  `docker pull <ref>` has run, `docker run` fails with "No such image".
-- `tlmgr install` cannot write to the tree, so `latex_packages.txt` must name
-  every package such a repository's documents load.
+- **Why a volume, not the image itself.** A `type=image` mount would need no
+  volume, but Docker loses one when its engine restarts (an OrbStack upgrade or
+  restart, a reboot). A container made before the restart then fails to start
+  ("cannot access path .../merged/opt/TinyTeX: no such file or directory") or,
+  without `image-subpath`, starts with the mount silently empty, and only a new
+  container recovers ([moby/moby#50999](https://github.com/moby/moby/issues/50999)).
+  A named volume is attached anew at every start. This is a stopgap; see
+  [Undoing the volume](#undoing-the-volume).
+- **`scripts/drop-stale-container.sh` fills the volume.** Each consuming
+  repository copies it byte for byte into `.devcontainer/` and runs it as
+  `initializeCommand`, on the host:
+  - it pulls the image, and copies the `fill-from` label's `<image>:<path>` into
+    the volume once, under a lock with a marker written last, so two opens at
+    once fill it once and an interrupted copy starts over;
+  - it replaces the folder's container when it no longer runs the config's
+    image or mounts its filled volumes (Dev Containers reuses a container after
+    `"mounts"` changes, and says nothing).
+
+  Its header explains the rest. The image it fills from needs `sh`, `cp`, `find`
+  and `flock`, which Debian has.
+- **The digest appears twice** in that line, in the volume's name and in the
+  label. The script stops the open unless the label pins a digest and the name
+  contains it, or if an existing volume was filled from another image. A volume
+  is filled only once, so a new pin must be a new volume. That is what the
+  retired `latex-shared` volume lacked: its one name never changed, so it was
+  never refreshed. Repositories on the same pin share one volume.
+- `readonly`: `tlmgr install` cannot write to the tree, so `latex_packages.txt`
+  must name every package such a repository's documents load. `volume-nocopy`
+  keeps the container image's own files out of a volume that Dev Containers
+  creates before the script could fill it (offline on a first open, say); the
+  next open fills it.
+- `docker volume ls --filter label=fill-from` lists the filled volumes, about
+  330 MB each. Remove one no container uses with `docker volume rm`.
 - Caches and generated fonts go to `~/.texlive<year>/texmf-var` in the
   container's home.
 - List what is installed with
   `docker run --rm <ref> /opt/TinyTeX/bin/current/tlmgr list --only-installed`.
-- Rootless Docker 29.1.3 (Ubuntu 26.04's `docker.io`) failed to mount a digest
-  reference ("file name too long"); Docker's own 29.10.1 mounts it.
+
+### Undoing the volume
+
+Go back to the `type=image` mount once both are true:
+
+- a Docker release carries the fix
+  ([moby/moby#52734](https://github.com/moby/moby/pull/52734), unmerged as of
+  December 2026);
+- the engine the machines run ships that release (OrbStack's, on a Mac).
+
+Until then, nothing else helps:
+- **Downgrading:** every Docker with image mounts has the bug, and the
+  downgrade itself restarts the engine.
+- **The containerd image store, or `live-restore`:** neither survives a
+  machine restart, which is what an OrbStack upgrade is.
+
+1. **Check the new engine.** In a throwaway engine of the release, which touches
+   nothing on the host, an image mount should survive an engine restart. The
+   storage-driver flags match OrbStack's engine (`docker info`: overlay2):
+
+   ```bash
+   docker run -d --privileged --name imgmount-test -e DOCKER_TLS_CERTDIR= \
+     docker:<version>-dind --storage-driver=overlay2 --feature containerd-snapshotter=false
+   x() { docker exec imgmount-test "$@"; }
+   up() { until x docker info >/dev/null 2>&1; do sleep 1; done; }
+   up; x docker pull -q alpine:3
+   x docker create --name sub --mount type=image,source=alpine:3,target=/m,image-subpath=etc/apk alpine:3 ls /m
+   x docker create --name whole --mount type=image,source=alpine:3,target=/m alpine:3 ls /m
+   x docker start -a sub; x docker start -a whole   # both list files
+   docker restart imgmount-test; up
+   x docker start -a sub; x docker start -a whole   # fixed: both list files again
+   docker rm -f -v imgmount-test
+   ```
+
+   On Docker 29.8.2 the second `sub` fails with "cannot access path", and the
+   second `whole` prints nothing. Then on a Mac itself: start a throwaway
+   container with an image mount, restart OrbStack, and start it again.
+2. **In each consuming repository**, put the image mount back. The label holds
+   both halves of it:
+
+   `type=volume,source=<name>,target=<dir>,readonly,volume-nocopy,volume-label=fill-from=<image>:<path>`
+
+   becomes
+
+   `type=image,source=<image>,target=<dir>,image-subpath=<path, without its leading />`
+
+   Restore the config's comments too. On the next open,
+   `drop-stale-container.sh` replaces the container, because it mounts a filled
+   volume the config no longer names. With no `fill-from` volume in a config,
+   the script's fill does nothing, so the script can stay as it is.
+3. **On each machine**, remove the volumes once no container uses them:
+   `docker volume ls --filter label=fill-from`, then `docker volume rm` each.
+4. **Here**, put this section's snippet, the interface contract, CLAUDE.md
+   (*LaTeX distribution design*, *New devcontainer checklist*) and the `latex-distro`,
+   `py-dsml` and `py-sci-jupyter-torch-latex` READMEs back to `type=image`, with
+   `initializeCommand` still running `drop-stale-container.sh`: it pulls a
+   mounted image, which Docker never pulls itself ("No such image").
+
+Rootless Docker 29.1.3 (Ubuntu 26.04's `docker.io`) failed to mount a digest
+reference as an image ("file name too long"); Docker's own 29.10.1 mounts it.
 
 ### Updating LaTeX
 
@@ -581,9 +671,11 @@ runs on the host with `gh` and `docker` and installs nothing:
 1. dispatches from-scratch builds of `latex-distro` and `latex-runtime` on
    `main` and waits for them and for the `latex-cv` build they cascade to;
 2. pulls the three images;
-3. prints the new digests. Repositories pin `latex-distro` (mounted read-only)
-   or, the CV repository, `latex-cv` by digest, so the new TeX reaches each as a
-   one-line pin change (the CV repository's CI checks it, page count included).
+3. prints the new digests. Repositories pin `latex-distro` (filled into a
+   volume, mounted read-only) or, the CV repository, `latex-cv` by digest, so the
+   new TeX reaches each as a one-line pin change (the CV repository's CI checks
+   it, page count included). In a `latex-distro` mount line the digest appears
+   twice, in the volume's name and in its `fill-from` label.
 
 `--local` skips the CI part, for a second machine once the images are published.
 
@@ -594,16 +686,19 @@ with its next pin.
 ## Interface contract for consuming devcontainers
 
 Projects using these images need the following in `devcontainer.json`. TeX
-comes read-only from `latex-distro`, pinned by digest
-([Read-only from a pinned image](#read-only-from-a-pinned-image)):
+comes read-only from a volume filled from `latex-distro`, pinned by digest
+([Read-only from a pinned image](#read-only-from-a-pinned-image)), and
+`.devcontainer/drop-stale-container.sh` is a byte-for-byte copy of
+`scripts/drop-stale-container.sh`:
 
 ```jsonc
 {
     "image": "ghcr.io/mk-imagine/r-stats-psy:latest",
-    // Pulls the mounted image, which Docker never pulls itself.
-    "initializeCommand": "docker pull -q ghcr.io/mk-imagine/latex-distro@sha256:<digest>",
+    // Fills the TeX volume from the pinned image, once, and replaces the
+    // container once it no longer runs "image" or mounts that volume.
+    "initializeCommand": "sh .devcontainer/drop-stale-container.sh '${localWorkspaceFolder}'",
     "mounts": [
-        "type=image,source=ghcr.io/mk-imagine/latex-distro@sha256:<digest>,target=/opt/TinyTeX,image-subpath=opt/TinyTeX"
+        "type=volume,source=latex-distro-<digest>,target=/opt/TinyTeX,readonly,volume-nocopy,volume-label=fill-from=ghcr.io/mk-imagine/latex-distro@sha256:<digest>:/opt/TinyTeX"
     ],
     "remoteEnv": {
         "PATH": "/opt/TinyTeX/bin/current:${containerEnv:PATH}"
@@ -616,9 +711,9 @@ Images published before December 2026 (a pinned older `py-dsml`, say) still
 mount the retired `latex-shared` volume in their label. They take this too:
 Dev Containers merges mounts by target, and the one in `devcontainer.json`
 wins. Dev Containers also reuses an existing container after `"mounts"`
-changes, so a repository that changes the pin should replace the container on
-open (an `initializeCommand` script that compares the container's mounts with
-the config, and pulls the pin).
+changes; `drop-stale-container.sh` replaces it on the next open. A second
+config in the same folder (`devcontainer.local.json`, say) passes its path as
+the script's second argument.
 
 The `current` symlink is architecture-agnostic — resolves to the correct binary directory for the host architecture.
 
