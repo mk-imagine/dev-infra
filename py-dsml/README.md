@@ -158,9 +158,12 @@ CI builds and pushes on any change under `py-dsml/`, and on
 {
     "name": "my-curriculum-repo",
     "image": "ghcr.io/mk-imagine/py-dsml:latest",
-    "initializeCommand": "docker pull -q ghcr.io/mk-imagine/latex-distro@sha256:<digest>",
+    // Fills the TeX volume from the pinned latex-distro image, once (a copy of
+    // dev-infra's scripts/drop-stale-container.sh; root README, "Read-only
+    // from a pinned image").
+    "initializeCommand": "sh .devcontainer/drop-stale-container.sh '${localWorkspaceFolder}'",
     "mounts": [
-        "type=image,source=ghcr.io/mk-imagine/latex-distro@sha256:<digest>,target=/opt/TinyTeX,image-subpath=opt/TinyTeX"
+        "type=volume,source=latex-distro-<digest>,target=/opt/TinyTeX,readonly,volume-nocopy,volume-label=fill-from=ghcr.io/mk-imagine/latex-distro@sha256:<digest>:/opt/TinyTeX"
     ],
     "postCreateCommand": "mkdir -p ~/.config/git && { curl -fsSL https://gist.githubusercontent.com/mk-imagine/cf71d040d468af090a7fe65568470a09/raw/ignore -o ~/.config/git/ignore || echo 'warn: global gitignore fetch failed; continuing without it'; } && git config --global core.excludesfile ~/.config/git/ignore",
     "remoteUser": "devuser"
