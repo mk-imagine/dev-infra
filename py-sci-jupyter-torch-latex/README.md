@@ -30,15 +30,17 @@ docker push ghcr.io/mk-imagine/py-sci-jupyter-torch-latex:latest
 {
     "name": "my-latex-repo",
     "image": "ghcr.io/mk-imagine/py-sci-jupyter-torch-latex:latest",
-    // Docker never pulls a mounted image.
-    "initializeCommand": "docker pull -q ghcr.io/mk-imagine/latex-distro@sha256:<digest>",
+    // Fills the TeX volume from the pinned latex-distro image, once (a copy of
+    // dev-infra's scripts/drop-stale-container.sh; root README, "Read-only
+    // from a pinned image").
+    "initializeCommand": "sh .devcontainer/drop-stale-container.sh '${localWorkspaceFolder}'",
     "mounts": [
-        "type=image,source=ghcr.io/mk-imagine/latex-distro@sha256:<digest>,target=/opt/TinyTeX,image-subpath=opt/TinyTeX"
+        "type=volume,source=latex-distro-<digest>,target=/opt/TinyTeX,readonly,volume-nocopy,volume-label=fill-from=ghcr.io/mk-imagine/latex-distro@sha256:<digest>:/opt/TinyTeX"
     ],
     "remoteUser": "devuser"
 }
 ```
 
 The `remoteEnv` and `customizations` keys are inherited from the image; the
-repository declares the TeX mount and its pull (host-side, and pinned per
-repository) plus whatever is project-specific.
+repository declares the TeX volume and the script that fills it (host-side,
+and pinned per repository) plus whatever is project-specific.
